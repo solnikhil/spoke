@@ -1,0 +1,50 @@
+[
+  {
+    "count": 199,
+    "scope": 199,
+    "cloud": 199,
+    "localCount": 199
+  },
+  {
+    "count": 199,
+    "scope": 1,
+    "cloud": 1,
+    "localCount": 1
+  },
+  {
+    "count": 200,
+    "scope": 200,
+    "cloud": 200,
+    "localCount": 200
+  },
+  {
+    "count": 200,
+    "scope": 1,
+    "cloud": 1,
+    "localCount": 1
+  },
+  {
+    "count": 201,
+    "scope": 201,
+    "cloud": "brief_too_large",
+    "localCount": 201
+  },
+  {
+    "count": 201,
+    "scope": 1,
+    "cloud": 1,
+    "localCount": 1
+  },
+  {
+    "count": 256,
+    "scope": 256,
+    "cloud": "brief_too_large",
+    "localCount": 256
+  },
+  {
+    "count": 256,
+    "scope": 1,
+    "cloud": 1,
+    "localCount": 1
+  }
+]

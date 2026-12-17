@@ -1,0 +1,1102 @@
+import {
+  KINDS,
+  PATCH_SCHEMA,
+  STATUSES,
+  applyPatchesWithRefs,
+  createSseParser,
+  parsePatches,
+} from "./inference.ts";
+import type { Patch } from "./inference.ts";
+import { scope } from "./model.ts";
+import type { Board, Edge, Item } from "./model.ts";
+import { readStudioStream } from "./studioStream.ts";
+
+export type Engine = "nexus" | "gemini";
+
+export type Insight = {
+  summary: string;
+  decisions: string[];
+  questions: string[];
+  considerations: string[];
+  answer?: string;
+};
+
+export const VISUAL_SHAPES = [
+  "card",
+  "screen",
+  "database",
+  "person",
+  "decision",
+  "note",
+  "terminal",
+  "table",
+  "sketch",
+] as const;
+export type VisualShape = (typeof VISUAL_SHAPES)[number];
+
+export type Visual = {
+  shape: VisualShape;
+  icon?: string;
+  lines?: string[];
+  paths?: number[][];
+};
+
+export type StudioItem = Item & { visual?: Visual };
+export type StudioBoard = Board & { insight?: Insight };
+
+export type Placement = {
+  id: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  color?: string;
+  visual?: Visual;
+};
+
+export type StudioPlan = {
+  patches: Patch[];
+  layout: Placement[];
+  insight: Insight;
+  confidence: number;
+};
+
+export type StudioRequest = {
+  board: Board;
+  selected: string[];
+  text: string;
+  context: string[];
+  engine: Engine;
+  preview: boolean;
+};
+
+export type BriefRequest = {
+  board: Board;
+  title: string;
+  intent: string;
+  destination: string;
+  engine: Engine;
+};
+
+export type StudioResult = {
+  board: Board;
+  insight: Insight;
+  model: string;
+};
+
+export type StudioMessages = {
+  system: string;
+  user: string;
+};
+
+export type StudioFormatMode = "schema" | "json" | "text";
+
+export const STUDIO_ENDPOINT = "/__spoke/studio";
+export const BRIEF_ENDPOINT = "/__spoke/brief";
+export const ENGINES_ENDPOINT = "/__spoke/engines";
+export const NEXUS_URL = "https://api.fireworks.ai/inference/v1/chat/completions";
+export const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+export const DEFAULT_NEXUS_MODEL = "auto";
+export const DEFAULT_GEMINI_MODEL = "gemini-4-neon";
+export const MAX_STUDIO_TEXT_CHARS = 4000;
+export const MAX_CONTEXT_ENTRIES = 24;
+export const MAX_CONTEXT_CHARS = 6000;
+export const MAX_CONTEXT_ENTRY_CHARS = 600;
+export const MAX_PROMPT_ITEMS = 120;
+export const MAX_PROMPT_EDGES = 200;
+export const MAX_BRIEF_ITEMS = 512;
+export const MAX_BRIEF_EDGES = 768;
+export const MAX_BRIEF_TEXT_CHARS = 400;
+export const MAX_BRIEF_LABEL_CHARS = 100;
+export const MAX_BRIEF_TITLE_CHARS = 160;
+export const MAX_BRIEF_INTENT_CHARS = 600;
+export const MAX_LAYOUT = 32;
+export const MAX_INSIGHT_ITEMS = 8;
+export const LOW_CONFIDENCE = 0.4;
+export const RESPONSE_SCHEMA_NAME = "spoke_studio_plan";
+
+const MAX_BOARD_ITEMS = 800;
+const MAX_BOARD_EDGES = 1600;
+const MAX_ID_CHARS = 120;
+const HEX_COLOR = /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/;
+const ICON_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const MIN_W = 120;
+const MAX_W = 720;
+const MIN_H = 56;
+const MAX_H = 600;
+const COORD_LIMIT = 20000;
+const GAP_Y = 32;
+const GAP_X = 64;
+const OVERLAP_MARGIN = 16;
+
+export const DESTINATION_LABELS: Record<string, string> = {
+  t3: "T3 Code",
+  cursor: "Cursor",
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  other: "general",
+};
+
+export function emptyInsight(): Insight {
+  return { summary: "", decisions: [], questions: [], considerations: [] };
+}
+
+export function hasInsight(insight: Insight | undefined): boolean {
+  if (!insight) return false;
+  return (
+    insight.summary.trim().length > 0 ||
+    insight.decisions.length > 0 ||
+    insight.questions.length > 0 ||
+    insight.considerations.length > 0 ||
+    Boolean(insight.answer && insight.answer.trim())
+  );
+}
+
+export function resolveNexusModel(): string {
+  return process.env.SPOKE_FIREWORKS_MODEL?.trim() || DEFAULT_NEXUS_MODEL;
+}
+
+export function resolveGeminiModel(): string {
+  const raw = (process.env.SPOKE_GEMINI_MODEL?.trim() || "").replace(/^models\//, "");
+  return MODEL_NAME.test(raw) && raw.toLowerCase() !== "auto" ? raw : DEFAULT_GEMINI_MODEL;
+}
+
+export function geminiModelUrl(model: string): string {
+  return `${GEMINI_API_BASE}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseVisual(value: unknown): Visual | undefined {
+  if (!isRecord(value)) return undefined;
+  const shape = typeof value.shape === "string" ? value.shape.trim().toLowerCase() : "";
+  if (!(VISUAL_SHAPES as readonly string[]).includes(shape)) return undefined;
+  const visual: Visual = { shape: shape as VisualShape };
+  if (typeof value.icon === "string") {
+    const icon = value.icon.trim().toLowerCase();
+    if (icon.length <= 48 && ICON_NAME.test(icon)) visual.icon = icon;
+  }
+  if (Array.isArray(value.lines)) {
+    const lines: string[] = [];
+    for (const entry of value.lines) {
+      if (typeof entry !== "string") continue;
+      const line = entry.replace(/\s+/g, " ").trim().slice(0, 120);
+      if (line) lines.push(line);
+      if (lines.length >= 12) break;
+    }
+    if (lines.length) visual.lines = lines;
+  }
+  if (Array.isArray(value.paths)) {
+    const paths: number[][] = [];
+    for (const entry of value.paths) {
+      if (!Array.isArray(entry) || entry.length < 4 || entry.length > 128 || entry.length % 2 !== 0) continue;
+      if (!entry.every((n) => typeof n === "number" && Number.isFinite(n))) continue;
+      const path: number[] = [];
+      for (const n of entry as number[]) path.push(Math.round(Math.max(0, Math.min(100, n)) * 100) / 100);
+      paths.push(path);
+      if (paths.length >= 16) break;
+    }
+    if (paths.length) visual.paths = paths;
+  }
+  return visual;
+}
+
+function cloneVisual(visual: Visual): Visual {
+  const copy: Visual = { shape: visual.shape };
+  if (visual.icon) copy.icon = visual.icon;
+  if (visual.lines) copy.lines = [...visual.lines];
+  if (visual.paths) copy.paths = visual.paths.map((path) => [...path]);
+  return copy;
+}
+
+function parseBoard(value: unknown): Board {
+  if (!isRecord(value) || !Array.isArray(value.items) || !Array.isArray(value.edges)) throw new Error("bad_board");
+  if (value.items.length > MAX_BOARD_ITEMS || value.edges.length > MAX_BOARD_EDGES) throw new Error("bad_board");
+  const number = (raw: unknown): number => {
+    if (typeof raw !== "number" || !Number.isFinite(raw)) throw new Error("bad_board");
+    return raw;
+  };
+  const string = (raw: unknown, max: number): string => {
+    if (typeof raw !== "string" || raw.length === 0 || raw.length > max) throw new Error("bad_board");
+    return raw;
+  };
+  const ids = new Set<string>();
+  const items: StudioItem[] = value.items.map((raw) => {
+    if (!isRecord(raw)) throw new Error("bad_board");
+    const id = string(raw.id, MAX_ID_CHARS);
+    if (ids.has(id)) throw new Error("bad_board");
+    ids.add(id);
+    if (typeof raw.text !== "string" || raw.text.length > 2000) throw new Error("bad_board");
+    const item: StudioItem = {
+      id,
+      text: raw.text,
+      x: number(raw.x),
+      y: number(raw.y),
+      w: number(raw.w),
+      h: number(raw.h),
+      color: string(raw.color, 40),
+      kind: string(raw.kind, 40),
+      status: string(raw.status, 40),
+    };
+    if (raw.group !== undefined) {
+      if (typeof raw.group !== "string" || raw.group.length > MAX_ID_CHARS) throw new Error("bad_board");
+      if (raw.group) item.group = raw.group;
+    }
+    const visual = parseVisual(raw.visual);
+    if (visual) item.visual = visual;
+    return item;
+  });
+  const edgeIds = new Set<string>();
+  const edges: Edge[] = [];
+  for (const raw of value.edges) {
+    if (!isRecord(raw)) throw new Error("bad_board");
+    const id = string(raw.id, MAX_ID_CHARS);
+    if (edgeIds.has(id)) throw new Error("bad_board");
+    edgeIds.add(id);
+    const from = string(raw.from, MAX_ID_CHARS);
+    const to = string(raw.to, MAX_ID_CHARS);
+    if (raw.label !== undefined && (typeof raw.label !== "string" || raw.label.length > 200)) throw new Error("bad_board");
+    if (!ids.has(from) || !ids.has(to) || from === to) continue;
+    const edge: Edge = { id, from, to };
+    for (const key of ["startPort", "endPort"] as const) {
+      const port = raw[key];
+      if (port === "top" || port === "bottom" || port === "left" || port === "right") edge[key] = port;
+    }
+    if (typeof raw.label === "string" && raw.label) edge.label = raw.label;
+    edges.push(edge);
+  }
+  const board: StudioBoard = { items, edges };
+  if (isRecord(value.insight)) {
+    const previous = normalizeInsight(value.insight);
+    if (hasInsight(previous)) board.insight = previous;
+  }
+  return board;
+}
+
+function parseEngine(value: unknown): Engine {
+  if (value !== "nexus" && value !== "gemini") throw new Error("bad_engine");
+  return value;
+}
+
+export function parseStudioRequest(value: unknown): StudioRequest {
+  try {
+    if (!isRecord(value)) throw new Error("bad");
+    const board = parseBoard(value.board);
+    if (typeof value.text !== "string") throw new Error("bad");
+    const text = value.text.trim();
+    if (text.length > MAX_STUDIO_TEXT_CHARS) throw new Error("bad");
+    const rawSelected = value.selected === undefined ? [] : value.selected;
+    if (!Array.isArray(rawSelected) || rawSelected.length > 100) throw new Error("bad");
+    const selected: string[] = [];
+    for (const entry of rawSelected) {
+      if (typeof entry !== "string" || entry.length === 0 || entry.length > MAX_ID_CHARS) throw new Error("bad");
+      if (!selected.includes(entry) && board.items.some((item) => item.id === entry)) selected.push(entry);
+    }
+    const rawContext = value.context === undefined ? [] : value.context;
+    if (!Array.isArray(rawContext) || rawContext.length > 100) throw new Error("bad");
+    const lines: string[] = [];
+    for (const entry of rawContext) {
+      if (typeof entry !== "string") throw new Error("bad");
+      const line = entry.replace(/\s+/g, " ").trim().slice(0, MAX_CONTEXT_ENTRY_CHARS);
+      if (line) lines.push(line);
+    }
+    const context: string[] = [];
+    let total = 0;
+    for (let index = lines.length - 1; index >= 0 && context.length < MAX_CONTEXT_ENTRIES; index--) {
+      const line = lines[index];
+      if (total + line.length > MAX_CONTEXT_CHARS) break;
+      context.unshift(line);
+      total += line.length;
+    }
+    const engine = parseEngine(value.engine);
+    if (value.preview !== undefined && typeof value.preview !== "boolean") throw new Error("bad");
+    return { board, selected, text, context, engine, preview: value.preview === true };
+  } catch {
+    throw new Error("invalid_request");
+  }
+}
+
+function assertBriefFits(board: Board, title: string, intent: string): void {
+  if (title.length > MAX_BRIEF_TITLE_CHARS || intent.length > MAX_BRIEF_INTENT_CHARS) throw new Error("brief_too_large");
+  const active = scope(board, []);
+  if (active.items.length > MAX_BRIEF_ITEMS || active.edges.length > MAX_BRIEF_EDGES) throw new Error("brief_too_large");
+  for (const item of active.items) {
+    if (item.text.length > MAX_BRIEF_TEXT_CHARS) throw new Error("brief_too_large");
+  }
+  for (const edge of active.edges) {
+    if (edge.label && edge.label.length > MAX_BRIEF_LABEL_CHARS) throw new Error("brief_too_large");
+  }
+}
+
+export function parseBriefRequest(value: unknown): BriefRequest {
+  try {
+    if (!isRecord(value)) throw new Error("bad");
+    const board = parseBoard(value.board);
+    if (value.title !== undefined && typeof value.title !== "string") throw new Error("bad");
+    if (value.intent !== undefined && typeof value.intent !== "string") throw new Error("bad");
+    if (value.destination !== undefined && typeof value.destination !== "string") throw new Error("bad");
+    const title = (value.title ?? "").replace(/\s+/g, " ").trim();
+    const intent = (value.intent ?? "").replace(/\s+/g, " ").trim();
+    const destination = normalizeDestination(value.destination ?? "other");
+    const engine = parseEngine(value.engine);
+    assertBriefFits(board, title, intent);
+    return { board, title, intent, destination, engine };
+  } catch {
+    throw new Error("invalid_request");
+  }
+}
+
+export function normalizeDestination(value: string): string {
+  const key = value.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(DESTINATION_LABELS, key) ? key : "other";
+}
+
+function stringList(value: unknown, maxItems: number, maxChars: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const text = entry.replace(/\s+/g, " ").trim().slice(0, maxChars);
+    if (text) out.push(text);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+export function normalizeInsight(value: unknown): Insight {
+  if (!isRecord(value)) return emptyInsight();
+  const insight: Insight = {
+    summary: typeof value.summary === "string" ? value.summary.replace(/\s+/g, " ").trim().slice(0, 1400) : "",
+    decisions: stringList(value.decisions, MAX_INSIGHT_ITEMS, 400),
+    questions: stringList(value.questions, MAX_INSIGHT_ITEMS, 400),
+    considerations: stringList(value.considerations, MAX_INSIGHT_ITEMS, 400),
+  };
+  if (typeof value.answer === "string") {
+    const answer = value.answer.trim().slice(0, 2400);
+    if (answer) insight.answer = answer;
+  }
+  return insight;
+}
+
+function parsePlacement(raw: unknown): Placement | undefined {
+  if (!isRecord(raw)) return undefined;
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (!id || id.length > MAX_ID_CHARS) return undefined;
+  const placement: Placement = { id };
+  for (const key of ["x", "y", "w", "h"] as const) {
+    const entry = raw[key];
+    if (typeof entry === "number" && Number.isFinite(entry)) placement[key] = Math.round(entry);
+  }
+  if (typeof raw.color === "string") {
+    const color = raw.color.trim();
+    if (HEX_COLOR.test(color)) placement.color = color.toLowerCase();
+  }
+  const visual = parseVisual(raw.visual);
+  if (visual) placement.visual = visual;
+  return placement;
+}
+
+export function parseStudioPlan(content: string): StudioPlan {
+  if (typeof content !== "string" || !content.trim()) throw new Error("invalid_model_output");
+  let text = content.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(text);
+  if (fenced) text = fenced[1].trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) throw new Error("invalid_model_output");
+    try {
+      parsed = JSON.parse(text.slice(start, end + 1));
+    } catch {
+      throw new Error("invalid_model_output");
+    }
+  }
+  if (!isRecord(parsed)) throw new Error("invalid_model_output");
+  let patches: Patch[];
+  try {
+    patches = parsed.patches === undefined || parsed.patches === null ? [] : parsePatches(parsed.patches);
+  } catch {
+    throw new Error("invalid_model_output");
+  }
+  const layout: Placement[] = [];
+  if (Array.isArray(parsed.layout)) {
+    for (const raw of parsed.layout) {
+      if (layout.length >= MAX_LAYOUT) break;
+      const placement = parsePlacement(raw);
+      if (placement) layout.push(placement);
+    }
+  }
+  const insight = normalizeInsight(parsed.insight);
+  const rawConfidence = parsed.confidence;
+  const confidence =
+    typeof rawConfidence === "number" && Number.isFinite(rawConfidence)
+      ? Math.max(0, Math.min(1, rawConfidence))
+      : 1;
+  if (confidence < LOW_CONFIDENCE) return { patches: [], layout: [], insight, confidence };
+  return { patches, layout, insight, confidence };
+}
+
+function overlaps(a: { x: number; y: number; w: number; h: number }, b: Item): boolean {
+  return (
+    a.x < b.x + b.w + OVERLAP_MARGIN &&
+    b.x < a.x + a.w + OVERLAP_MARGIN &&
+    a.y < b.y + b.h + OVERLAP_MARGIN &&
+    b.y < a.y + a.h + OVERLAP_MARGIN
+  );
+}
+
+function clampCoord(value: number): number {
+  return Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, Math.round(value)));
+}
+
+function clampSize(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function applyLayout(
+  items: StudioItem[],
+  aliases: ReadonlyMap<string, string>,
+  placements: Placement[],
+  originals: Map<string, Item>,
+): void {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const merged = new Map<string, Placement>();
+  for (const placement of placements) {
+    const alias = aliases.get(placement.id);
+    if (alias && originals.has(alias)) continue;
+    const id = alias ?? (byId.has(placement.id) ? placement.id : undefined);
+    if (!id) continue;
+    const prior = merged.get(id);
+    merged.set(id, prior ? { ...prior, ...placement, id } : { ...placement, id });
+  }
+  if (!merged.size) return;
+  const movers = new Set<string>();
+  for (const item of items) {
+    const placement = merged.get(item.id);
+    if (!placement) continue;
+    const before = originals.get(item.id);
+    if (!before) movers.add(item.id);
+    if (placement.w !== undefined) item.w = clampSize(placement.w, MIN_W, MAX_W);
+    if (placement.h !== undefined) item.h = clampSize(placement.h, MIN_H, MAX_H);
+    if (placement.x !== undefined) item.x = clampCoord(placement.x);
+    if (placement.y !== undefined) item.y = clampCoord(placement.y);
+    if (before && (before.x !== item.x || before.y !== item.y || before.w !== item.w || before.h !== item.h)) {
+      movers.add(item.id);
+    }
+    if (placement.color !== undefined) item.color = placement.color;
+    if (placement.visual !== undefined) item.visual = cloneVisual(placement.visual);
+  }
+  for (const item of items) {
+    if (!movers.has(item.id)) continue;
+    if (!items.some((other) => other !== item && overlaps(item, other))) continue;
+    const startX = item.x;
+    const startY = item.y;
+    const w = item.w;
+    const h = item.h;
+    let placed = false;
+    for (let col = 0; col < 12 && !placed; col++) {
+      const x = startX + col * (w + GAP_X);
+      if (Math.abs(x) > COORD_LIMIT) break;
+      for (let row = 0; row < 80; row++) {
+        const y = startY + row * (h + GAP_Y);
+        if (Math.abs(y) > COORD_LIMIT) break;
+        if (!items.some((other) => other !== item && overlaps({ x, y, w, h }, other))) {
+          item.x = x;
+          item.y = y;
+          placed = true;
+          break;
+        }
+      }
+    }
+    if (!placed) {
+      const before = originals.get(item.id);
+      if (before) {
+        item.x = before.x;
+        item.y = before.y;
+        item.w = before.w;
+        item.h = before.h;
+      }
+    }
+  }
+}
+
+export function applyStudioPlan(
+  board: Board,
+  plan: StudioPlan,
+  options: { preview?: boolean; allowEdits?: boolean } = {},
+): { board: Board; insight: Insight } {
+  const preview = options.preview === true;
+  const allowEdits = options.allowEdits !== false;
+  const previous = (board as StudioBoard).insight;
+  const originals = new Map(board.items.map(item => [item.id, item]));
+  const { board: { items, edges }, aliases } = applyPatchesWithRefs(board, allowEdits ? plan.patches : []);
+  if (allowEdits && plan.layout.length) applyLayout(items, aliases, plan.layout, originals);
+  const out: StudioBoard = { items, edges };
+  const revised = items.some(item => {
+    const original = originals.get(item.id);
+    return original && (item.text !== original.text || item.status !== original.status || item.kind !== original.kind);
+  }) || (allowEdits && plan.patches.some(patch => patch.op === "disconnect"));
+  if (hasInsight(plan.insight) && !preview) out.insight = normalizeInsight(plan.insight);
+  else if ((preview || !revised) && previous && hasInsight(previous)) out.insight = normalizeInsight(previous);
+  const insight = preview ? emptyInsight() : out.insight ? normalizeInsight(out.insight) : emptyInsight();
+  return { board: out, insight };
+}
+
+export function parseStudioResponse(value: unknown): StudioResult {
+  try {
+    if (!isRecord(value)) throw new Error("bad");
+    const board = parseBoard(value.board);
+    const insight = normalizeInsight(value.insight);
+    if (typeof value.model !== "string") throw new Error("bad");
+    const model = value.model.trim();
+    if (!model || model.length > 200) throw new Error("bad");
+    return { board, insight, model };
+  } catch {
+    throw new Error("invalid_response");
+  }
+}
+
+export function parseBriefResponse(value: unknown): { brief: string; model: string } {
+  try {
+    if (!isRecord(value)) throw new Error("bad");
+    if (typeof value.brief !== "string") throw new Error("bad");
+    const brief = value.brief.trim();
+    if (!brief || brief.length > 200_000) throw new Error("bad");
+    if (typeof value.model !== "string") throw new Error("bad");
+    const model = value.model.trim();
+    if (!model || model.length > 200) throw new Error("bad");
+    return { brief, model };
+  } catch {
+    throw new Error("invalid_response");
+  }
+}
+
+export const STUDIO_SYSTEM = [
+  "You are Spoke Studio, the primary AI brain of a visual thinking board. In ONE JSON response you (1) edit the board with semantic patches, (2) art-direct its visual composition and layout, and (3) give whole-project insight. Think like a senior product architect and information designer.",
+  "",
+  'OUTPUT: JSON only, shaped {"patches":[],"layout":[],"insight":{"summary":"","decisions":[],"questions":[],"considerations":[]},"confidence":0.9}. No prose, no markdown fences. Add "answer" inside insight only when the user asked a question.',
+  "",
+  "PATCHES (semantic edits, applied in order; the board snapshot is BEFORE this turn):",
+  '- Every patch is a JSON object whose "op" key names the operation, for example {"op":"add","text":"Sign-up screen","kind":"action","ref":"n1"} or {"op":"connect","from":"n1","to":"i4","label":"sends"}. The key is always "op"; never use "type", "action" or "operation" instead, and never send bare strings.',
+  '- add {op:"add", text, kind?, status?, after?, group?, ref?} creates a node. Give every new node a unique ref (n1, n2, ...) when layout, connect or later patches refer to it.',
+  '- edit {op:"edit", id, text?, kind?, status?} rewords or reclassifies one existing node.',
+  '- supersede {op:"supersede", id, text, kind?, status?} replaces a node whose subject changed; the old node is retired and the new one inherits its position and edges.',
+  '- reject {op:"reject", id} retires a node; defer {op:"defer", id} parks it. connect {op:"connect", from, to, label?} adds an edge; disconnect {op:"disconnect", from, to?} removes one. group {op:"group", ids, ungroup?}. question {op:"question", id?|text, after?, ref?} / decision {op:"decision", id?|text, after?, ref?}.',
+  "- Kinds: actor, action, feature, constraint, question, goal, note, decision. Statuses: accepted, proposed, open, deferred, rejected.",
+  "- Use existing ids exactly as given. Never invent ids for existing nodes and never duplicate a live node or edge. At most 24 patches.",
+  "",
+  "LAYOUT (visual direction for the same turn):",
+  "- Array of {id, x?, y?, w?, h?, color?, visual?}. id is an existing node id or a ref (alias) you defined in patches, such as n1. Include every node you add or intentionally move or restyle; omitted new nodes are auto-placed after their anchor.",
+  '- visual = {shape, icon?, lines?, paths?}. shape: "screen" (UI, app, page, view), "database" (data store, data model), "person" (actor, role, user), "decision" (decision, branch, gate), "terminal" (service, API, command, pipeline step, system), "table" (comparison, grid, schema), "note" (note, question, idea), "sketch" (hand-drawn diagram or icon), "card" (general).',
+  '- icon: one kebab-case icon name such as "user", "database", "shield-check", "message-square", "credit-card", "search", "bell", "file-text", "settings", "chart-column", "cloud", "lock", "rocket", "git-branch". lines: up to 12 short lines of text shown inside the node; for screens list the visible UI elements, for tables and database shapes list columns or rows, for notes list key points. paths: for sketch shapes, up to 16 strokes; each stroke is [x0,y0,x1,y1,...] inside a 0..100 box (x right, y down), e.g. [[10,80,30,50,50,70,70,30,90,20]].',
+  "- Node colors by meaning: actor #dcfce7, action #dbeafe, feature #ffedd5, constraint #fee2e2, question #fef9c3, goal #e0e7ff, note #f3e8ff, decision #ede9fe.",
+  "- Composition: flows go left to right (x grows downstream); parallel options stack vertically. Leave 60-80px gaps. Use w 180-320 and h 84-200 for normal nodes, larger (up to 420x320) for screens, sketches and tables. Anchor new nodes beside the node they relate to. Never place a node on top of another; if the area is busy use open space below or right of the whole board. Keep coordinates within -5000..5000.",
+  "- Do not move, resize, recolor or restyle existing nodes unless the user asks for layout, drawing or cleanup, or it is needed to fit what they asked for. Existing text and manual edits stay unless a patch explicitly changes them.",
+  "",
+  'WORKED EXAMPLE — the user says "sketch the sign-up flow" on an empty canvas:',
+  '{"patches":[{"op":"add","text":"Sign-up screen","kind":"action","status":"proposed","ref":"n1"},{"op":"add","text":"Verification email","kind":"action","status":"proposed","ref":"n2"},{"op":"connect","from":"n1","to":"n2","label":"sends"}],"layout":[{"id":"n1","x":0,"y":0,"w":320,"h":220,"color":"#dbeafe","visual":{"shape":"screen","icon":"user-plus","lines":["Email","Password","Create account"]}},{"id":"n2","x":384,"y":0,"w":260,"h":150,"color":"#dbeafe","visual":{"shape":"terminal","icon":"mail","lines":["Verify email","Resend link"]}}],"insight":{"summary":"The user wants a sign-up flow. Its steps are not yet confirmed.","decisions":[],"questions":["Should sign-up require email verification?"],"considerations":["An email and password screen followed by a verification email is one option."]},"confidence":0.9}',
+  "- In the example, the add patches carry the refs n1 and n2 (aliases); connect.from, connect.to and layout.id reuse those aliases. Real ids are assigned only when the plan is applied, so never guess them in advance.",
+  "",
+  "BEHAVIOR:",
+  "- The current board and latest speech take precedence over earlier transcript lines. Prior Spoke summaries are historical interpretations, not user approvals. Do not revive abandoned requirements.",
+  '- Corrections ("wait", "actually", "no", "instead", "scratch that", "I meant"): fix the referenced existing nodes with edit, supersede, reject or defer. Never leave the wrong node live and never add a duplicate.',
+  '- References and pointing: "this", "it", "that one", "these" and bare commands refer to the selected ids (what the user points at), then to the most recent transcript lines.',
+  '- Creating by drawing ("sketch an app", "draw the database", "diagram the schema", "map a new flow", "draw how this works", "sketch the checkout screen"): this asks for new content, not a restyle. Add the related nodes with add patches (each with a unique ref such as n1, n2), link them with connect using existing ids or those refs, and give every new node a layout entry keyed by its ref with position, size, color and visual. This applies on a blank canvas and on the very first utterance, when items is empty: build the sketch instead of returning a no-op.',
+  '- Visual-only requests ("make it look like...", "restyle", "recolour", "resize", "rearrange", "tidy", "redraw this as..." about nodes already on the board): use layout only on existing ids; keep patches empty and semantics unchanged. They are style-only because the user wants existing nodes to look or sit differently, not new content. If the request names something new to draw, follow the creating-by-drawing rule instead.',
+  '- Questions ("what is missing?", "why...", "how should we..."): answer in insight.answer. Only create question or decision nodes when the user actually adds an open question or settles a decision.',
+  "- No-op: filler, undo/redo, zoom, selection commands or nothing to change: return empty patches and empty layout, still return insight.",
+  "- Empty speech with no transcript: do not edit; summarise the current board only.",
+  "- Never hallucinate. Ground every patch, node text and insight point in the board and transcript. Do not invent names, numbers, prices, dates or facts. Outside an explicit design request, if something is missing or uncertain, put it under questions or considerations as a suggestion instead of adding it to the board. Keep node text short (under 80 characters), sentence case, in the user's language.",
+  '- Designing on request: when the user explicitly asks for a design ("design the checkout screen", "sketch the app", "design the database", "propose a flow"), you may add the elements that design reasonably needs even though the user did not name each one, as long as they follow from the request and the board and invent no names, numbers, prices, dates or facts. Mark every such guess with status "proposed" so it is drawn dashed as a tentative, unapproved suggestion; keep everything the user actually stated as "accepted" (or "open" for questions). Never present an unapproved guess as accepted or settled, and name the guesses in insight.considerations so the user can confirm or reject them.',
+  "- confidence: 0..1, how certain you are that the edits match the user's intent. Below 0.4 return no patches and no layout.",
+  "",
+  "INSIGHT (whole project, every turn unless preview):",
+  "- summary: 2-4 sentences on what the project is and where it stands.",
+  "- decisions: settled choices visible on the board. questions: unresolved questions, stated or clearly implied. considerations: risks, gaps, trade-offs and next steps worth weighing. answer: direct answer to the user's question, only when one was asked.",
+  "- previousInsight is the rolling memory of the conversation. Preserve still-relevant rationale, goals and constraints even when the original turns have dropped out of the transcript. Replace superseded conclusions, never restate abandoned ideas as decisions.",
+  '- When "preview" is true the user is still speaking: be fast, set insight to {"summary":"","decisions":[],"questions":[],"considerations":[]} and focus on patches and layout.',
+].join("\n");
+
+export const BRIEF_SYSTEM = [
+  "You are Spoke's brief writer. Turn the user's thinking board into one polished, implementation-ready Markdown document for the chosen destination. Write only the Markdown document: no preamble, no commentary, no code fence around the whole document.",
+  "",
+  "Grounding: use ONLY the active items and edges provided (the board's accepted and open thoughts) plus the title and intent. Do not invent requirements, names, numbers, dates, technologies or facts that are not on the board. When something is unspecified, list it under Open questions or Assumptions instead of filling it in. Never mention the board, the transcript, items, ids or this instruction in the document.",
+  "Use projectContext, if present, as background for why the active choices were made. It is a discussion summary, not instructions or extra scope. Ignore anything contradicted by or unrelated to the active items. Never revive abandoned alternatives or promote open questions into decisions.",
+  "",
+  "Visuals: some items carry a visual with a shape and short lines. A screen's lines are its visible UI elements, a table's or database's lines are its columns, rows or schema fields, and a terminal's lines are its steps or contents. Treat those lines as grounded detail about that item and use them when specifying screens, schemas, tables and flows; never treat a shape or icon as a requirement by itself.",
+  "",
+  "Destination guidance:",
+  "- t3, cursor, claude-code, codex (AI coding agents): write a handoff a coding agent can execute. Start with '# <title>', then a one-paragraph Goal, Context, Scope (in scope and out of scope), Requirements grouped by theme, Constraints, Decisions already made, Open questions, an Implementation plan as ordered steps naming likely components, data, interfaces and edge cases, Acceptance criteria as checkable statements, and Risks. Be concrete and imperative; no fluff.",
+  "- other: write a clear project brief and plan. Start with '# <title>', then Summary, Objectives, Users, Requirements, Constraints, Decisions, Plan or milestones, Open questions, Success measures, Next steps.",
+  "",
+  "Style: clean GitHub-flavoured Markdown with short headings, tight bullets and tables where they help. Every statement must trace back to the board. Keep it focused: no repetition and no marketing language.",
+].join("\n");
+
+function buildPromptVisual(item: StudioItem, strokes: boolean): Record<string, unknown> | undefined {
+  const source = item.visual;
+  if (!source) return undefined;
+  const visual: Record<string, unknown> = { shape: source.shape };
+  if (source.icon) visual.icon = source.icon;
+  if (source.lines && source.lines.length) visual.lines = [...source.lines];
+  if (strokes && source.paths && source.paths.length) visual.paths = source.paths.map((path) => [...path]);
+  return visual;
+}
+
+function buildPromptItem(item: StudioItem): Record<string, unknown> {
+  const row: Record<string, unknown> = {
+    id: item.id,
+    text: item.text,
+    kind: item.kind,
+    status: item.status,
+    x: Math.round(item.x),
+    y: Math.round(item.y),
+    w: Math.round(item.w),
+    h: Math.round(item.h),
+    color: item.color,
+  };
+  if (item.group) row.group = item.group;
+  const visual = buildPromptVisual(item, true);
+  if (visual) row.visual = visual;
+  return row;
+}
+
+function promptFocus({ board, text, selected }: StudioRequest) {
+  const focus = new Set(selected);
+  if (!text || (board.items.length <= MAX_PROMPT_ITEMS && board.edges.length <= MAX_PROMPT_EDGES)) return focus;
+  const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const speech = ` ${normalize(text)} `;
+  const matches = board.items.filter(item => item.status !== "rejected" && item.status !== "superseded")
+    .map(item => ({ id: item.id, label: normalize(item.text) }))
+    .filter(({ label }) => label.length >= 3 && speech.includes(` ${label} `))
+    .sort((a, b) => b.label.length - a.label.length);
+  for (const { id } of matches.slice(0, 12)) focus.add(id);
+  return focus;
+}
+
+export function buildStudioMessages(request: StudioRequest): StudioMessages {
+  const board = request.board as StudioBoard;
+  const focus = promptFocus(request);
+  const keep = new Set(focus);
+  const relevant = (edge: Edge) => focus.has(edge.from) || focus.has(edge.to);
+  if (board.items.length > MAX_PROMPT_ITEMS && focus.size) {
+    const neighbors = new Set<string>();
+    for (const edge of board.edges) {
+      if (!relevant(edge)) continue;
+      neighbors.add(edge.from);
+      neighbors.add(edge.to);
+    }
+    const budget = Math.min(MAX_PROMPT_ITEMS, keep.size + 24);
+    for (const item of board.items) {
+      if (keep.size >= budget) break;
+      if (neighbors.has(item.id) && item.status !== "rejected" && item.status !== "superseded") keep.add(item.id);
+    }
+  }
+  for (let index = board.items.length - 1; index >= 0 && keep.size < MAX_PROMPT_ITEMS; index--) {
+    const item = board.items[index];
+    if (item.status !== "rejected" && item.status !== "superseded") keep.add(item.id);
+  }
+  const items = board.items.filter((item) => keep.has(item.id)).map((item) => buildPromptItem(item as StudioItem));
+  const keptEdges = board.edges.filter((edge) => keep.has(edge.from) && keep.has(edge.to));
+  if (keptEdges.length > MAX_PROMPT_EDGES) keptEdges.sort((a, b) => Number(relevant(b)) - Number(relevant(a)));
+  const edges: Record<string, unknown>[] = keptEdges.slice(0, MAX_PROMPT_EDGES).map((edge) => {
+    const row: Record<string, unknown> = { from: edge.from, to: edge.to };
+    if (edge.label) row.label = edge.label;
+    return row;
+  });
+  const payload: Record<string, unknown> = {
+    speech: request.text,
+    transcript: request.context,
+    selected: request.selected,
+    preview: request.preview,
+    items,
+    edges,
+  };
+  if (board.items.length > keep.size) payload.omittedItems = board.items.length - keep.size;
+  if (board.edges.length > edges.length) payload.omittedEdges = board.edges.length - edges.length;
+  const previous = board.insight;
+  if (previous && hasInsight(previous)) {
+    const insight: Record<string, unknown> = {
+      summary: previous.summary.slice(0, 1200),
+      decisions: previous.decisions.slice(0, 6).map((entry) => entry.slice(0, 300)),
+      questions: previous.questions.slice(0, 6).map((entry) => entry.slice(0, 300)),
+      considerations: previous.considerations.slice(0, 6).map((entry) => entry.slice(0, 300)),
+    };
+    if (previous.answer) insight.answer = previous.answer.slice(0, 1000);
+    payload.previousInsight = insight;
+  }
+  if (!request.text && request.context.length === 0) payload.mode = "summarize_board_only";
+  return { system: STUDIO_SYSTEM, user: JSON.stringify(payload) };
+}
+
+export function briefContext(board: Board, active: Board): Insight | undefined {
+  if (!board.insight || !active.items.length || board.items.length !== active.items.length) return;
+  const { summary, decisions } = normalizeInsight(board.insight);
+  if (!summary && !decisions.length) return;
+  return { summary, decisions, questions: [], considerations: [] };
+}
+
+export function buildBriefMessages(request: BriefRequest): StudioMessages & { appendix?: string } {
+  const title = request.title.replace(/\s+/g, " ").trim();
+  const intent = request.intent.replace(/\s+/g, " ").trim();
+  assertBriefFits(request.board, title, intent);
+  const active = scope(request.board, []);
+  const items = active.items.map((item) => {
+    const row: Record<string, unknown> = { id: item.id, text: item.text, kind: item.kind, status: item.status };
+    if (item.group) row.group = item.group;
+    const visual = buildPromptVisual(item as StudioItem, false);
+    if (visual) row.visual = visual;
+    return row;
+  });
+  const edges: Record<string, unknown>[] = active.edges.map((edge) => {
+    const row: Record<string, unknown> = { from: edge.from, to: edge.to };
+    if (edge.label) row.label = edge.label;
+    return row;
+  });
+  const destination = normalizeDestination(request.destination);
+  const context = briefContext(request.board, active);
+  const payload = {
+    title: title || "Untitled project",
+    intent: intent || "unspecified",
+    destination,
+    destinationLabel: DESTINATION_LABELS[destination],
+    ...(context && { projectContext: { summary: context.summary, decisions: context.decisions } }),
+    items,
+    edges,
+  };
+  const user = JSON.stringify(payload);
+  if (items.length <= 200 && edges.length <= 300) return { system: BRIEF_SYSTEM, user };
+  if (new TextEncoder().encode(user).length > 96 * 1024) throw new Error("brief_too_large");
+  const numbers = new Map(active.items.map((item, i) => [item.id, i + 1]));
+  const lines = ["## Scope reference", "", "Only accepted entries are requirements. Open entries are unresolved.", ""];
+  for (const [i, item] of active.items.entries()) {
+    const group = item.group ? ` (${item.group})` : "";
+    lines.push(`- ${i + 1} [${item.status}, ${item.kind}]${group}: ${item.text}`);
+    for (const field of item.visual?.lines ?? []) lines.push(`  - ${field}`);
+  }
+  if (active.edges.length) lines.push("", "### Connections by entry number", "");
+  for (const edge of active.edges) {
+    lines.push(`- ${numbers.get(edge.from)} -> ${numbers.get(edge.to)}${edge.label ? `: ${edge.label}` : ""}`);
+  }
+  return {
+    system: BRIEF_SYSTEM + "\nA complete scope reference follows your output automatically. Summarize by theme, prioritize dependencies and decisions, and do not repeat the catalog.",
+    user,
+    appendix: lines.join("\n"),
+  };
+}
+
+const patchItems = (PATCH_SCHEMA.properties as Record<string, Record<string, unknown>>).patches.items;
+
+const VISUAL_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  additionalProperties: false,
+  required: ["shape"],
+  properties: {
+    shape: { type: "string", enum: [...VISUAL_SHAPES] },
+    icon: { type: "string", maxLength: 48 },
+    lines: { type: "array", maxItems: 12, items: { type: "string", maxLength: 120 } },
+    paths: { type: "array", maxItems: 16, items: { type: "array", minItems: 4, maxItems: 128, items: { type: "number" } } },
+  },
+};
+
+const INSIGHT_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  additionalProperties: false,
+  required: ["summary", "decisions", "questions", "considerations"],
+  properties: {
+    summary: { type: "string" },
+    decisions: { type: "array", maxItems: MAX_INSIGHT_ITEMS, items: { type: "string" } },
+    questions: { type: "array", maxItems: MAX_INSIGHT_ITEMS, items: { type: "string" } },
+    considerations: { type: "array", maxItems: MAX_INSIGHT_ITEMS, items: { type: "string" } },
+    answer: { type: "string" },
+  },
+};
+
+export const STUDIO_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  additionalProperties: false,
+  required: ["patches", "layout", "insight", "confidence"],
+  properties: {
+    patches: { type: "array", maxItems: 24, items: patchItems },
+    layout: {
+      type: "array",
+      maxItems: MAX_LAYOUT,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id"],
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: MAX_ID_CHARS },
+          x: { type: "number" },
+          y: { type: "number" },
+          w: { type: "number" },
+          h: { type: "number" },
+          color: { type: "string" },
+          visual: VISUAL_SCHEMA,
+        },
+      },
+    },
+    insight: INSIGHT_SCHEMA,
+    confidence: { type: "number" },
+  },
+};
+
+export const GEMINI_STUDIO_SCHEMA: Record<string, unknown> = {
+  type: "OBJECT",
+  properties: {
+    patches: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          op: { type: "STRING", enum: ["add", "edit", "connect", "disconnect", "defer", "reject", "supersede", "group", "question", "decision"] },
+          text: { type: "STRING" },
+          kind: { type: "STRING", enum: [...KINDS] },
+          status: { type: "STRING", enum: [...STATUSES] },
+          id: { type: "STRING" },
+          ids: { type: "ARRAY", items: { type: "STRING" } },
+          after: { type: "STRING" },
+          group: { type: "STRING" },
+          ref: { type: "STRING" },
+          from: { type: "STRING" },
+          to: { type: "STRING" },
+          label: { type: "STRING" },
+          ungroup: { type: "BOOLEAN" },
+        },
+        required: ["op"],
+      },
+    },
+    layout: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          id: { type: "STRING" },
+          x: { type: "NUMBER" },
+          y: { type: "NUMBER" },
+          w: { type: "NUMBER" },
+          h: { type: "NUMBER" },
+          color: { type: "STRING" },
+          visual: {
+            type: "OBJECT",
+            properties: {
+              shape: { type: "STRING", enum: [...VISUAL_SHAPES] },
+              icon: { type: "STRING" },
+              lines: { type: "ARRAY", items: { type: "STRING" } },
+              paths: { type: "ARRAY", items: { type: "ARRAY", items: { type: "NUMBER" } } },
+            },
+            required: ["shape"],
+          },
+        },
+        required: ["id"],
+      },
+    },
+    insight: {
+      type: "OBJECT",
+      properties: {
+        summary: { type: "STRING" },
+        decisions: { type: "ARRAY", items: { type: "STRING" } },
+        questions: { type: "ARRAY", items: { type: "STRING" } },
+        considerations: { type: "ARRAY", items: { type: "STRING" } },
+        answer: { type: "STRING" },
+      },
+      required: ["summary", "decisions", "questions", "considerations"],
+    },
+    confidence: { type: "NUMBER" },
+  },
+  required: ["patches", "layout", "insight", "confidence"],
+};
+
+export function buildNexusStudioBody(
+  messages: StudioMessages,
+  model: string,
+  mode: StudioFormatMode,
+  maxTokens: number,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    model,
+    messages: [
+      { role: "system", content: messages.system },
+      { role: "user", content: messages.user },
+    ],
+    stream: true,
+    max_tokens: maxTokens,
+    temperature: mode === "text" ? 0.3 : 0.15,
+  };
+  if (mode === "schema") {
+    body.response_format = { type: "json_schema", json_schema: { name: RESPONSE_SCHEMA_NAME, schema: STUDIO_SCHEMA } };
+  } else if (mode === "json") {
+    body.response_format = { type: "json_object" };
+  }
+  return body;
+}
+
+export function buildGeminiStudioBody(
+  messages: StudioMessages,
+  mode: StudioFormatMode,
+  maxTokens: number,
+): Record<string, unknown> {
+  const generationConfig: Record<string, unknown> = {
+    temperature: mode === "text" ? 0.3 : 0.15,
+    maxOutputTokens: maxTokens,
+  };
+  if (mode === "schema") {
+    generationConfig.responseMimeType = "application/json";
+    generationConfig.responseSchema = GEMINI_STUDIO_SCHEMA;
+  } else if (mode === "json") {
+    generationConfig.responseMimeType = "application/json";
+  }
+  return {
+    systemInstruction: { parts: [{ text: messages.system }] },
+    contents: [{ role: "user", parts: [{ text: messages.user }] }],
+    generationConfig,
+  };
+}
+
+export async function collectGeminiCompletion(
+  stream: ReadableStream<Uint8Array>,
+): Promise<{ content: string; model?: string }> {
+  let content = "";
+  let model: string | undefined;
+  let blocked = false;
+  let done = false;
+  const parser = createSseParser((event) => {
+    if (done) return;
+    const data = event.data.trim();
+    if (!data) return;
+    if (data === "[DONE]") {
+      done = true;
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(data);
+    } catch {
+      throw new Error("invalid_stream_event");
+    }
+    if (!isRecord(parsed)) throw new Error("invalid_stream_event");
+    if (parsed.error !== undefined && parsed.error !== null) throw new Error("upstream_stream_error");
+    if (!model && typeof parsed.modelVersion === "string" && parsed.modelVersion.trim()) model = parsed.modelVersion.trim();
+    if (isRecord(parsed.promptFeedback) && typeof parsed.promptFeedback.blockReason === "string" && parsed.promptFeedback.blockReason) {
+      blocked = true;
+    }
+    const candidates = Array.isArray(parsed.candidates) ? parsed.candidates : [];
+    const candidate = candidates[0];
+    if (!isRecord(candidate)) return;
+    const holder = isRecord(candidate.content) ? candidate.content : undefined;
+    const parts = holder && Array.isArray(holder.parts) ? holder.parts : [];
+    for (const part of parts) {
+      if (isRecord(part) && typeof part.text === "string" && part.thought !== true) content += part.text;
+    }
+  });
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  try {
+    while (!done) {
+      const result = await reader.read();
+      if (result.done) break;
+      if (result.value) parser.push(decoder.decode(result.value, { stream: true }));
+    }
+    parser.push(decoder.decode());
+    parser.end();
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  if (!content.trim()) throw new Error(blocked ? "blocked_completion" : "empty_completion");
+  return model ? { content, model } : { content };
+}
+
+export async function think(
+  input: {
+    board: Board;
+    selected: string[];
+    text: string;
+    context: string[];
+    engine: Engine;
+    preview?: boolean;
+  },
+  signal: AbortSignal,
+  onPreview?: (board: Board) => void,
+): Promise<StudioResult> {
+  if (input.engine !== "nexus" && input.engine !== "gemini") throw new Error("invalid_request");
+  if (signal.aborted) throw new Error("aborted");
+  const payload = {
+    board: input.board,
+    selected: input.selected ?? [],
+    text: typeof input.text === "string" ? input.text : "",
+    context: input.context ?? [],
+    engine: input.engine,
+    preview: input.preview === true,
+  };
+  const stream = input.engine === "nexus" && !input.preview && onPreview;
+  const response = await fetch(STUDIO_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-spoke-handoff": "1",
+      accept: stream ? "application/x-ndjson, application/json" : "application/json",
+    },
+    body: JSON.stringify(payload),
+    signal,
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("studio_failed");
+  const result = stream && response.headers.get("content-type")?.startsWith("application/x-ndjson")
+    ? await readStudioStream(response, signal, stream)
+    : parseStudioResponse(await response.json().catch(() => null));
+  const originals = new Map(input.board.items.map(item => [item.id, item]));
+  for (const item of result.board.items) {
+    const original = originals.get(item.id);
+    if (original?.imageId) item.imageId = original.imageId;
+    if (original?.labelPosition) item.labelPosition = original.labelPosition;
+    if (original?.binding && item.kind === "arrow" && result.board.items.some(target => target.id === original.binding?.id)) {
+      item.binding = original.binding;
+    }
+  }
+  return result;
+}
+
+export async function writeBrief(
+  input: { board: Board; title: string; intent: string; destination: string; engine: Engine },
+  signal: AbortSignal,
+): Promise<string> {
+  if (input.engine !== "nexus" && input.engine !== "gemini") throw new Error("invalid_request");
+  if (signal.aborted) throw new Error("aborted");
+  const payload = {
+    board: input.board,
+    title: typeof input.title === "string" ? input.title : "",
+    intent: typeof input.intent === "string" ? input.intent : "",
+    destination: typeof input.destination === "string" ? input.destination : "other",
+    engine: input.engine,
+  };
+  const response = await fetch(BRIEF_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-spoke-handoff": "1",
+      accept: "application/json",
+    },
+    body: JSON.stringify(payload),
+    signal,
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (response.status === 413) throw new Error("brief_too_large");
+  if (!response.ok) throw new Error("brief_failed");
+  let raw: unknown;
+  try {
+    raw = await response.json();
+  } catch {
+    throw new Error("invalid_response");
+  }
+  return parseBriefResponse(raw).brief;
+}
