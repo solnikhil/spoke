@@ -3,8 +3,12 @@ import { flushSync } from 'react-dom';
 import { hasInsight, think } from './studio.ts';
 import type { Insight } from './studio.ts';
 import type { Board } from './model.ts';
+import { inferIntent, modePrompt, type ThinkingMode } from './thinkingModes.ts';
+import { compose } from './composition.ts';
+import { resolveReference } from './references.ts';
 import { appendTurn, recallContext, type MemoryLink } from './projectMemory.ts';
 import { localDraft } from './localDraft.ts';
+import { canPreviewSpeech, speechDraft } from './speechDraft.ts';
 
 export type Source = 'typed' | 'voice';
 export type StudioEngine = 'nexus' | 'gemini' | 'local';
@@ -44,7 +48,7 @@ export type NoticeKind = 'info' | 'success' | 'error';
 export type NoticeAction = { type: 'retry'; text: string; source: Source };
 
 export type StudioAction =
-  | { type: 'interpret'; id: string; text: string; source: Source; at: number; detail?: string }
+  | { type: 'interpret'; id: string; text: string; source: Source; at: number; detail?: string; mode?: ThinkingMode }
   | { type: 'say'; id: string; boardId: string; text: string; source: Source; at: number }
   | {
       type: 'thought-applied';
@@ -86,6 +90,7 @@ export interface StudioController {
 }
 
 interface QueueItem {
+  mode: ThinkingMode;
   id: string;
   boardId: string;
   text: string;
@@ -96,6 +101,13 @@ interface QueueItem {
 }
 
 const PREVIEW_THROTTLE_MS = 500;
+
+function sketch(board: Board, text: string, selected: string[], mode: ThinkingMode, voice: boolean) {
+  if (mode === 'challenge' || (voice && !canPreviewSpeech(text))) return null;
+  const prompt = mode === 'design' || mode === 'architect' ? modePrompt(mode, text) : text;
+  return compose(board, text, selected) ?? (prompt !== text ? compose(board, prompt, selected) : null)
+    ?? (voice ? speechDraft(board, text, selected) : localDraft(board, text, selected));
+}
 
 function uid(prefix: string): string {
   try {
@@ -171,9 +183,7 @@ export function useStudio(options: UseStudioOptions): StudioController {
   const insightRef = useRef<{ gen: number; controller: AbortController } | null>(null);
   const insightGenRef = useRef(0);
   const refreshedTick = useRef(0);
-  const previewRef = useRef<{ gen: number; controller: AbortController; text: string } | null>(null);
-  const previewGenRef = useRef(0);
-  const previewForRef = useRef('');
+  const previewRef = useRef<AbortController | null>(null);
   const lastPreviewAtRef = useRef(0);
   const turnsRef = useRef<Map<string, string[]>>(new Map());
   const engineRef = useRef(options.engine);
@@ -183,24 +193,11 @@ export function useStudio(options: UseStudioOptions): StudioController {
     setBusy(value);
   }, []);
 
-  const invalidatePreview = useCallback(() => {
-    previewGenRef.current += 1;
-    const current = previewRef.current;
-    previewRef.current = null;
-    if (current) {
-      try {
-        current.controller.abort();
-      } catch {
-        void 0;
-      }
-    }
-  }, []);
-
   const clearPreview = useCallback(() => {
-    invalidatePreview();
-    previewForRef.current = '';
+    previewRef.current?.abort();
+    previewRef.current = null;
     setPreviewBoard(null);
-  }, [invalidatePreview]);
+  }, []);
 
   const abortInsight = useCallback(() => {
     insightGenRef.current += 1;
@@ -242,17 +239,24 @@ export function useStudio(options: UseStudioOptions): StudioController {
       const snapshot: StudioBoard = startDoc.board;
       const snapshotSignature = semanticSignature(snapshot);
       const liveIds = new Set(startDoc.board.items.map((entry) => entry.id));
-      const selected = item.selected.filter((id) => liveIds.has(id));
+      const resolved = resolveReference(snapshot, item.text, item.selected.filter((id) => liveIds.has(id)));
+      if (resolved.clarify) {
+        activeRef.current = null;
+        opts.dispatch({ type: 'thought-stopped', boardId: item.boardId, entryId: item.id, detail: resolved.clarify });
+        opts.notify('info', resolved.clarify);
+        return;
+      }
+      const selected = resolved.selected;
       const recent = turnsRef.current.get(item.boardId) ?? [];
       const context = item.engine === 'nexus' ? recallContext(startDoc, item.text, selected, recent) : recent;
 
       let result: { board: Board; insight: Insight; model: string } | null = null;
       let failed = false;
       try {
-        const draft = item.engine === 'nexus' ? localDraft(snapshot, item.text, selected) : null;
+        const draft = item.engine !== 'nexus' ? null : sketch(snapshot, item.text, selected, item.mode, item.source === 'voice');
         setProgress(draft ? { board: draft, streaming: false } : null);
         const out = await think(
-          { board: snapshot, selected, text: item.text, context, engine: item.engine },
+          { board: snapshot, selected, text: resolved.text, context, engine: item.engine, mode: item.mode === 'listen' ? undefined : item.mode },
           controller.signal,
           board => {
             if (gen !== genRef.current || controller.signal.aborted) return;
@@ -262,7 +266,7 @@ export function useStudio(options: UseStudioOptions): StudioController {
           },
         );
         if (isRecord(out) && isBoardLike(out.board) && isRecord(out.insight)) {
-          result = { board: out.board, insight: out.insight, model: typeof out.model === 'string' ? out.model : '' };
+          result = { board: item.mode === 'challenge' ? snapshot : out.board, insight: out.insight, model: typeof out.model === 'string' ? out.model : '' };
         } else {
           failed = true;
         }
@@ -377,12 +381,13 @@ export function useStudio(options: UseStudioOptions): StudioController {
           detail = 'Local fallback';
           opts.notify('info', `${why}, so this thought was applied with local rules instead.`);
         }
-        opts.dispatch({ type: 'interpret', id: uid(source), text, source, at: Date.now(), detail });
+        opts.dispatch({ type: 'interpret', id: uid(source), text, source, at: Date.now(), detail, mode: inferIntent(text) });
         return;
       }
       const id = uid(source);
       const at = Date.now();
       const item: QueueItem = {
+        mode: inferIntent(text),
         id,
         boardId: doc.id,
         text,
@@ -488,6 +493,9 @@ export function useStudio(options: UseStudioOptions): StudioController {
 
   const { draft, engine, ready, available, previewDelay } = options;
   const previewKey = `${engine}|${ready ? '1' : '0'}|${available[engine] === true ? '1' : '0'}`;
+  const view = options.getState();
+  const previewBase = draft && view.boards.find(doc => doc.id === view.activeId)?.board;
+  const previewSelection = draft && JSON.stringify(view.selected);
 
   useEffect(() => {
     if (resultTick === refreshedTick.current || busyRef.current) return;
@@ -531,87 +539,63 @@ export function useStudio(options: UseStudioOptions): StudioController {
     }
   }, [engine, abortInsight, clearPreview, markBusy]);
 
+  useEffect(clearPreview, [view.activeId, previewBase, previewSelection, clearPreview]);
+
   useEffect(() => {
+    clearPreview();
     const text = draft.replace(/\s+/g, ' ').trim();
-    const pending = previewRef.current;
-    if (pending && !text.startsWith(pending.text)) invalidatePreview();
-    if (previewForRef.current && !text.startsWith(previewForRef.current)) {
-      previewForRef.current = '';
-      setPreviewBoard(null);
-    }
-    if (!text || busy || !resolveCloud()) {
-      clearPreview();
-      return;
-    }
-    const revision = previewGenRef.current;
-    if (engine === 'nexus') {
-      const state = optsRef.current.getState();
-      const doc = state.boards.find(entry => entry.id === state.activeId);
-      const immediate = doc && localDraft(doc.board, text, state.selected);
-      if (immediate) {
-        previewForRef.current = text;
-        setPreviewBoard(immediate);
-      } else if (previewForRef.current !== text) {
-        previewForRef.current = '';
-        setPreviewBoard(null);
-      }
-    }
-    let timer: number | null = null;
+    const voice = previewDelay === 0;
+    if (!previewBase || !text || busy || busyRef.current || (voice && !canPreviewSpeech(text))) return;
+    const cloud = resolveCloud();
+    const selected = [...view.selected];
+    const intent = inferIntent(text);
+    if (voice || cloud === 'nexus') setPreviewBoard(sketch(previewBase, text, selected, intent, voice));
+    if (voice || !cloud) return;
+
+    const controller = new AbortController();
+    previewRef.current = controller;
+    const boardId = view.activeId;
+    const isCurrent = () => {
+      const current = optsRef.current;
+      const state = current.getState();
+      return !controller.signal.aborted && !busyRef.current && resolveCloud() === cloud
+        && current.draft === draft && current.previewDelay === previewDelay
+        && state.activeId === boardId && JSON.stringify(state.selected) === previewSelection
+        && state.boards.find(doc => doc.id === boardId)?.board === previewBase;
+    };
     const fire = () => {
-      timer = null;
-      if (revision !== previewGenRef.current || busyRef.current || !resolveCloud()) return;
-      if (previewRef.current) {
-        if (previewRef.current.text === text) return;
-        invalidatePreview();
-      }
-      const state = optsRef.current.getState();
-      const doc = state.boards.find((entry) => entry.id === state.activeId);
-      if (!doc) return;
-      const cloud = resolveCloud();
-      if (!cloud) return;
-      const prior: StudioBoard = doc.board;
-      const gen = ++previewGenRef.current;
-      const controller = new AbortController();
-      previewRef.current = { gen, controller, text };
+      if (!isCurrent()) return;
       lastPreviewAtRef.current = Date.now();
       void think(
         {
-          board: prior,
-          selected: [...state.selected],
+          board: previewBase,
+          selected,
           text,
-          context: [...(turnsRef.current.get(doc.id) ?? [])],
+          context: [...(turnsRef.current.get(boardId) ?? [])],
           engine: cloud,
+          mode: intent === 'listen' ? undefined : intent,
           preview: true,
         },
         controller.signal,
       ).then(
         (result) => {
-          if (previewGenRef.current !== gen || controller.signal.aborted) return;
-          previewRef.current = null;
-          const current = optsRef.current;
-          if (current.draft.replace(/\s+/g, ' ').trim() !== text || current.getState().activeId !== doc.id) return;
-          if (!isRecord(result) || !isBoardLike(result.board)) return;
-          previewForRef.current = text;
-          const insight = carriedInsight(prior.insight, result.insight, result.board);
+          if (!isCurrent() || !isRecord(result) || !isBoardLike(result.board)) return;
+          const insight = carriedInsight(previewBase.insight, result.insight, result.board);
           setPreviewBoard(insight ? { ...result.board, insight } : result.board);
         },
-        () => {
-          if (previewGenRef.current === gen) previewRef.current = null;
-        },
+        () => undefined,
       );
     };
     const wait = Math.max(previewDelay, PREVIEW_THROTTLE_MS - (Date.now() - lastPreviewAtRef.current));
-    timer = window.setTimeout(fire, wait);
-    return () => {
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, [draft, busy, previewKey, previewDelay, clearPreview, invalidatePreview, resolveCloud]);
+    const timer = window.setTimeout(fire, wait);
+    controller.signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
+    return () => controller.abort();
+  }, [draft, busy, previewKey, previewDelay, view.activeId, previewBase, previewSelection, clearPreview, resolveCloud]);
 
   useEffect(() => {
     return () => {
       genRef.current += 1;
       insightGenRef.current += 1;
-      previewGenRef.current += 1;
       const active = activeRef.current;
       activeRef.current = null;
       if (active) {
@@ -630,15 +614,8 @@ export function useStudio(options: UseStudioOptions): StudioController {
           void 0;
         }
       }
-      const preview = previewRef.current;
+      previewRef.current?.abort();
       previewRef.current = null;
-      if (preview) {
-        try {
-          preview.controller.abort();
-        } catch {
-          void 0;
-        }
-      }
       queueRef.current = [];
       turnsRef.current.clear();
     };

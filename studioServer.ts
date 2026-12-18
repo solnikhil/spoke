@@ -8,6 +8,7 @@ import { settleLayout } from "./spatialLayout.ts";
 import { turnGuidance } from "./turnContext.ts";
 import { visualGuidance } from "./visualPlanning.ts";
 import { partialPlan } from "./partialPlan.ts";
+import { modeGuidance } from "./thinkingModes.ts";
 import {
   BRIEF_ENDPOINT,
   ENGINES_ENDPOINT,
@@ -316,16 +317,17 @@ async function runStudio(
   preview?: (board: Board) => void,
 ): Promise<{ board: Board; insight: Insight; model: string }> {
   const messages = buildStudioMessages(request);
-  const brainstorm = request.engine === "nexus" ? brainstormGuidance(request) : "";
+  const brainstorm = request.mode === "brainstorm" || (request.engine === "nexus" && !request.mode && brainstormGuidance(request));
+  if (request.mode) messages.system += "\n\n" + modeGuidance(request.mode);
   if (request.engine === "nexus" && request.text) {
-    const guidance = brainstorm || turnGuidance(request);
+    const guidance = typeof brainstorm === "string" && brainstorm || turnGuidance(request);
     messages.system = [messages.system, guidance, visualGuidance(request)].filter(Boolean).join("\n\n");
   }
   const apply = (plan: StudioPlan, speculative: boolean) => {
     if (brainstorm) plan = proposalPlan(request, plan);
     else if (request.engine === "nexus") plan = reconcileCorrections(request, plan);
     const result = applyStudioPlan(request.board, plan, {
-      preview: speculative, allowEdits: !!request.text || request.context.length > 0,
+      preview: speculative, allowEdits: request.mode !== "challenge" && (!!request.text || request.context.length > 0),
     });
     if (brainstorm) {
       const original = new Set(request.board.items.map(item => item.id));

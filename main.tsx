@@ -40,6 +40,7 @@ import {
   Download,
   Eraser,
   Focus,
+  FolderOpen,
   Hand,
   History,
   BookOpen,
@@ -73,7 +74,9 @@ import type { LucideIcon } from 'lucide-react';
 import Canvas, { exportPNG, followArrows, type CanvasHandle } from './Surface.tsx';
 import { example, palette } from './art.ts';
 import { expandSelection, interpret, toggleSelection, type Board, type Item } from './model.ts';
-import { DeepgramRecognition } from './deepgram.ts';
+import { DeepgramRecognition, prepareLocalVoice, releaseStandby } from './deepgram.ts';
+import { speechSpellings } from './speechDraft.ts';
+import { openMicrophone, supportsSpeechTrack } from './microphone.ts';
 import { useProviders, ProviderSettings, voiceLabel, voiceNotice } from './Providers.tsx';
 import type { VoiceId } from './Providers.tsx';
 import InsightView from './InsightView.tsx';
@@ -99,6 +102,14 @@ import {
 } from './useStudio.tsx';
 import { decisionSources, linkDecision, readMemory, type MemoryLink } from './projectMemory.ts';
 import { restoreSnapshot, serializeWorkspace } from './workspaceHistory.ts';
+import { resolveReference } from './references.ts';
+import { modePrompt, thinkingQuestions } from './thinkingModes.ts';
+import { compose } from './composition.ts';
+import { newSession, VoiceBar, VoiceStats } from './VoiceBar.tsx';
+import { Arrange, Search, Structure, Versions, WorkspaceSearch } from './WorkspaceTools.tsx';
+import TopicView from './TopicView.tsx';
+import { tidyBoard, wantsCleanup } from './tidyBoard.ts';
+import { useBoardProgress } from './boardProgress.ts';
 
 const Handoff = lazy(() => import('./Handoff.tsx'));
 const T3Launch = lazy(() => import('./T3Launch.tsx'));
@@ -170,7 +181,7 @@ const MOD_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent) ? '⌘' : 'Ctrl';
 
 type SaveState = 'saved' | 'saving' | 'error';
-type PanelTab = 'insight' | 'transcript' | 'outline' | 'history';
+type PanelTab = 'insight' | 'transcript' | 'outline' | 'history' | 'topics';
 
 interface EditPulse {
   nonce: number;
@@ -183,6 +194,7 @@ function nextPulse(state: AppState, boardId: string, regen: boolean): EditPulse 
 }
 
 type LocalCommand =
+  | 'cleanup'
   | 'undo'
   | 'redo'
   | 'delete'
@@ -222,6 +234,7 @@ interface Snapshot {
 }
 
 interface BoardDoc {
+  versions?: Snapshot[];
   memory?: MemoryLink[];
   id: string;
   title: string;
@@ -265,6 +278,9 @@ type ModalState =
   | { type: 'settings' }
   | { type: 'rename' }
   | { type: 'delete-board' }
+  | { type: 'clear-transcripts' }
+  | { type: 'search' }
+  | { type: 'structure' }
   | { type: 'help' };
 
 type Action =
@@ -276,9 +292,12 @@ type Action =
   | { type: 'duplicate-board'; id: string; newId: string; at: number }
   | { type: 'rename-board'; id: string; title: string; at: number }
   | { type: 'delete-board'; id: string }
+  | { type: 'clear-transcripts' }
   | { type: 'undo'; at: number }
   | { type: 'redo'; at: number }
   | { type: 'restore'; index: number; at: number }
+  | { type: 'save-version'; label: string; at: number }
+  | { type: 'restore-version'; version: Snapshot; at: number }
   | { type: 'delete-selected' }
   | { type: 'set-status'; status: string }
   | { type: 'set-color'; color: string }
@@ -322,7 +341,7 @@ interface SpeechRecognitionLike {
   onresult: ((event: SpeechResultEventLike) => void) | null;
   onerror: ((event: SpeechErrorEventLike) => void) | null;
   onend: (() => void) | null;
-  start: () => void;
+  start: (track?: MediaStreamTrack) => void;
   stop: () => void;
   abort: () => void;
   syncContext?: () => void;
@@ -433,6 +452,7 @@ function handoffDestinationIn(text: string): HandoffDestination | undefined {
 }
 
 function detectLocalCommand(text: string): CommandMatch | null {
+  if (wantsCleanup(text.trim().replace(/[.!?,;:]+$/, '').replace(/,\s*/g, ' '))) return { command: 'cleanup' };
   const t = text
     .toLowerCase()
     .replace(/[.!?,;:]+$/g, '')
@@ -574,6 +594,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isItem(value: unknown): value is Item {
+  if (isRecord(value) && value.frames !== undefined && (!Array.isArray(value.frames) || value.frames.length > 6 ||
+    !value.frames.every(frame => isRecord(frame) && typeof frame.id === 'string' && typeof frame.name === 'string'))) return false;
   if (!isRecord(value)) return false;
   return (
     typeof value.id === 'string' &&
@@ -668,6 +690,7 @@ function sanitizeDoc(raw: unknown): BoardDoc | null {
     transcript,
     memory: readMemory(raw.memory),
     past: sanitizeSnapshots(raw.past, raw.historyObjects),
+    versions: sanitizeSnapshots(raw.versions, raw.historyObjects),
     future: sanitizeSnapshots(raw.future, raw.historyObjects),
     createdAt,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : createdAt,
@@ -849,7 +872,28 @@ function reducer(state: AppState, action: Action): AppState {
       let failure: string | null = null;
       try {
         const before = clone(stripInsight(doc.board));
-        const candidate: unknown = interpret(before, text, state.selected);
+        const mode = action.mode ?? 'listen';
+        const target = resolveReference(before, text, state.selected);
+        if (target.clarify || mode === 'challenge') {
+          const detail = target.clarify ?? thinkingQuestions(before, mode)[0] ?? 'Add a thought to start a review.';
+          const entry = { id: action.id, at: action.at, source: action.source, text, changed: false, detail };
+          return {
+            ...state, boards: replaceDoc(state, { ...doc, transcript: [...doc.transcript, entry], updatedAt: action.at }),
+            notice: notice('info', detail), lastOutcome: { id: action.id, changed: false, error: null },
+          };
+        }
+        const prompt = mode === 'architect' || mode === 'design' ? modePrompt(mode, target.text) : target.text;
+        const visual = compose(before, target.text, target.selected) ??
+          (prompt !== target.text ? compose(before, prompt, target.selected) : null);
+        let candidate = target.text === 'delete selected'
+          ? deleteFromBoard(before, target.selected).board
+          : visual ?? interpret(before, target.text, target.selected);
+        if (mode === 'brainstorm') {
+          const original = new Set(before.items.map(item => item.id));
+          const additions = candidate.items.filter(item => !original.has(item.id)).map(item => ({ ...item, status: 'proposed' }));
+          const added = new Set(additions.map(item => item.id));
+          candidate = { items: [...before.items, ...additions], edges: [...before.edges, ...candidate.edges.filter(edge => added.has(edge.from) || added.has(edge.to))] };
+        }
         nextBoard = sanitizeBoard(candidate);
         if (!nextBoard) failure = 'the interpreter returned an unexpected board';
         else if (doc.board.items.length === 0 && nextBoard.items.length > 0) {
@@ -892,6 +936,11 @@ function reducer(state: AppState, action: Action): AppState {
       };
     }
 
+    case 'clear-transcripts':
+      return {
+        ...state, lastOutcome: null,
+        boards: state.boards.map(board => ({ ...board, transcript: [], memory: [] })),
+      };
     case 'say': {
       const doc = state.boards.find((entry) => entry.id === action.boardId);
       if (!doc) return state;
@@ -987,6 +1036,16 @@ function reducer(state: AppState, action: Action): AppState {
         updatedAt: action.at,
       });
 
+      if (command === 'cleanup') {
+        const laidOut = tidyBoard(doc.board);
+        const changed = laidOut !== doc.board;
+        const next = changed ? pushHistory(doc, { ...laidOut, items: followArrows(laidOut.items) }, 'Clean up board', action.at) : doc;
+        const detail = changed ? 'Board organized' : 'Nothing to rearrange';
+        return {
+          ...state, boards: replaceDoc(state, withEntry(next, entry(changed, detail))),
+          lastOutcome: null, notice: notice('info', detail),
+        };
+      }
       if (command === 'undo' || command === 'redo') {
         const goingBack = command === 'undo';
         if (goingBack && doc.past.length === 0) {
@@ -1216,6 +1275,20 @@ function reducer(state: AppState, action: Action): AppState {
       };
     }
 
+    case 'save-version': {
+      const doc = activeDocOf(state);
+      if (!doc) return state;
+      const versions = doc.versions ?? [];
+      if (versions.length >= MAX_HISTORY) return { ...state, notice: notice('info', 'Version limit reached. Save a project file instead.') };
+      const version = { label: action.label, at: action.at, board: doc.board };
+      return { ...state, boards: replaceDoc(state, { ...doc, versions: [version, ...versions], updatedAt: action.at }) };
+    }
+    case 'restore-version': {
+      const doc = activeDocOf(state);
+      if (!doc || !doc.versions?.includes(action.version)) return state;
+      const next = pushHistory(doc, action.version.board, `Restore ${action.version.label}`, action.at);
+      return { ...state, boards: replaceDoc(state, next), selected: [], lastOutcome: null, editPulse: nextPulse(state, doc.id, false) };
+    }
     case 'restore': {
       const doc = activeDocOf(state);
       if (!doc || action.index < 0 || action.index >= doc.past.length) return state;
@@ -1684,21 +1757,34 @@ function App({ initial }: { initial: AppState }) {
   const chatToggle = useRef<HTMLButtonElement>(null);
   const toolTouch = useRef<{ id: number; x: number; y: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const session = useRef(newSession());
+  const [showStats, setShowStats] = useState(false);
+  const followTranscript = useRef(true);
   const [templates, setTemplates] = useState(false);
   const [typingOn, setTypingOn] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [listening, setListening] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const finishTimer = useRef<number | null>(null);
+  const clearFinish = useCallback(() => {
+    if (finishTimer.current !== null) window.clearTimeout(finishTimer.current);
+    finishTimer.current = null;
+    setFinishing(false);
+  }, []);
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab>('transcript');
   const [handoffOpen, setHandoffOpen] = useState(false);
+  const progress = useBoardProgress(activeId, board, !handoffOpen && panelOpen && panelTab === 'outline');
   const [launchBusy, setLaunchBusy] = useState(false);
   const [handoffDestination, setHandoffDestination] = useState<HandoffDestination | null>(null);
+  const [topicScope, setTopicScope] = useState<Board | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [modal, setModal] = useState<ModalState>(null);
   const [exporting, setExporting] = useState(false);
   const { prefs, applyPrefs, available, ready, temporary: providerTemporary, refresh } = useProviders();
+  const refineSpeech = settings.refineSpeech && prefs.voice === 'moonshine' && available.parakeet === true;
   const engineLabel = ENGINE_LABEL[prefs.engine];
 
   const latestRef = useRef(state);
@@ -1726,6 +1812,7 @@ function App({ initial }: { initial: AppState }) {
     if (expanded) inputRef.current?.focus();
   }, [expanded]);
   const boardMenuRef = useRef<HTMLDivElement>(null);
+  const projectInput = useRef<HTMLInputElement>(null);
   const boardTriggerRef = useRef<HTMLButtonElement>(null);
   const statusMenuRef = useRef<HTMLDivElement>(null);
   const statusTriggerRef = useRef<HTMLButtonElement>(null);
@@ -1733,6 +1820,11 @@ function App({ initial }: { initial: AppState }) {
   const panelBodyRef = useRef<HTMLDivElement>(null);
   const panelTriggerRef = useRef<HTMLButtonElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const speechTrack = useRef<MediaStreamTrack | null>(null);
+  const releaseSpeechTrack = useCallback(() => {
+    speechTrack.current?.stop();
+    speechTrack.current = null;
+  }, []);
   const listenGenRef = useRef(0);
   const wantListenRef = useRef(false);
   const fatalVoiceRef = useRef(false);
@@ -1744,7 +1836,14 @@ function App({ initial }: { initial: AppState }) {
     dispatch({ type: 'notice', notice: notice(kind, message, action) });
   }, []);
 
+  const pendingCleanup = useRef<{ boardId: string; action: Action } | null>(null);
   const handleStudioIdle = useCallback(() => {
+    const cleanup = pendingCleanup.current;
+    pendingCleanup.current = null;
+    if (cleanup && latestRef.current.activeId === cleanup.boardId) {
+      dispatch(cleanup.action);
+      requestAnimationFrame(() => canvasRef.current?.fit());
+    }
     const pending = pendingHandoffRef.current;
     if (!pending) return;
     pendingHandoffRef.current = null;
@@ -1761,7 +1860,7 @@ function App({ initial }: { initial: AppState }) {
     engine: prefs.engine,
     available,
     ready,
-    draft: draft ? (settings.voicePreview ? draft : '') : typedDraft,
+    draft: draft ? (settings.voicePreview && !detectLocalCommand(draft) ? draft : '') : typedDraft,
     previewDelay: draft ? 0 : 650,
     notify,
     onIdle: handleStudioIdle,
@@ -1901,10 +2000,15 @@ function App({ initial }: { initial: AppState }) {
     if (!originals.length) return;
     const copies = new Map(originals.map(item => [item.id, uid('item')]));
     const groups = new Map<string, string>();
+    const frames = new Map<string, string>();
     const items = originals.map(item => {
       if (item.group && !groups.has(item.group)) groups.set(item.group, uid('group'));
       const duplicate = { ...item, id: copies.get(item.id)!, x: item.x + 24, y: item.y + 24 };
       if (item.group) duplicate.group = groups.get(item.group);
+      if (item.frames) duplicate.frames = item.frames.map(frame => {
+        if (!frames.has(frame.id)) frames.set(frame.id, uid('frame'));
+        return { ...frame, id: frames.get(frame.id)! };
+      });
       if (item.binding) {
         const id = copies.get(item.binding.id);
         duplicate.binding = id ? { ...item.binding, id } : undefined;
@@ -1981,6 +2085,8 @@ function App({ initial }: { initial: AppState }) {
   }, []);
 
   const stopListening = useCallback(() => {
+    clearFinish();
+    releaseSpeechTrack();
     studioRef.current?.clearPreview();
     listenGenRef.current += 1;
     wantListenRef.current = false;
@@ -2005,7 +2111,7 @@ function App({ initial }: { initial: AppState }) {
     setListening(false);
     setStarting(false);
     setDraft('');
-  }, []);
+  }, [releaseSpeechTrack, clearFinish]);
 
   const openHandoffNow = useCallback(
     (destination?: HandoffDestination) => {
@@ -2069,6 +2175,15 @@ function App({ initial }: { initial: AppState }) {
       const match = detectLocalCommand(text);
       if (match) {
         const { command, destination, target } = match;
+        if (command === 'cleanup') {
+          studioRef.current?.clearPreview();
+          if (studioRef.current?.isBusy()) {
+            pendingCleanup.current = { boardId: latestRef.current.activeId,
+              action: { type: 'local-command', id: uid(source), text, source, at: Date.now(), command } };
+            return;
+          }
+          requestAnimationFrame(fitBoard);
+        }
         if (
           command === 'undo' ||
           command === 'redo' ||
@@ -2120,12 +2235,24 @@ function App({ initial }: { initial: AppState }) {
         });
         return;
       }
+      const current = latestRef.current;
+      const currentDoc = activeDocOf(current);
+      if (currentDoc && !studioRef.current?.isBusy()) {
+        const target = resolveReference(currentDoc.board, text, current.selected);
+        if (target.clarify || target.text !== text || target.selected !== current.selected) {
+          studioRef.current?.clearPreview();
+          dispatch({ type: 'interpret', id: uid(source), source, text, at: Date.now() });
+          return;
+        }
+      }
       studioRef.current?.processUtterance(text, source);
     },
     [fitBoard, zoomBy, stopListening, openHandoff],
   );
 
   const failVoice = useCallback((message: string) => {
+    clearFinish();
+    releaseSpeechTrack();
     fatalVoiceRef.current = true;
     wantListenRef.current = false;
     listenGenRef.current += 1;
@@ -2150,7 +2277,7 @@ function App({ initial }: { initial: AppState }) {
     setStarting(false);
     setDraft('');
     dispatch({ type: 'notice', notice: notice('error', message) });
-  }, []);
+  }, [releaseSpeechTrack, clearFinish]);
 
   const startListening = useCallback(() => {
     if (handoffOpenRef.current || modalRef.current) return;
@@ -2187,7 +2314,12 @@ function App({ initial }: { initial: AppState }) {
         }
         rec = new Ctor();
       } else {
-        const hosted = new DeepgramRecognition(voice);
+        const hosted = new DeepgramRecognition(voice, settings.microphone, refineSpeech);
+        hosted.onLevel = level => {
+          const levels = session.current.levels;
+          levels.push(level);
+          if (levels.length > 48) levels.shift();
+        };
         hosted.getContext = visibleBoardText;
         rec = hosted;
       }
@@ -2209,15 +2341,25 @@ function App({ initial }: { initial: AppState }) {
     wantListenRef.current = true;
     fatalVoiceRef.current = false;
 
+    session.current = newSession();
     rec.onstart = () => {
       if (!current()) return;
+      if (!session.current.start) session.current.start = performance.now();
       finalized.clear();
       setStarting(false);
       setListening(true);
     };
 
+    let contextItems: Item[] | undefined;
+    let correct = speechSpellings(settings.vocabulary);
+    let unconfirmed = '';
     rec.onresult = (event) => {
       if (!current()) return;
+      const items = activeDocOf(latestRef.current)?.board.items;
+      if (contextItems !== items) {
+        contextItems = items;
+        correct = speechSpellings(settings.vocabulary, visibleBoardText());
+      }
       const interim: string[] = [];
       let from = Number.isInteger(event.resultIndex) ? Math.min(event.results.length, Math.max(0, event.resultIndex)) : 0;
       while (from > 0 && event.results[from - 1]?.isFinal === false) from--;
@@ -2226,18 +2368,24 @@ function App({ initial }: { initial: AppState }) {
         const result = event.results[i];
         if (!result) continue;
         const alternative = result[0];
-        const text = alternative?.transcript ?? '';
+        const original = alternative?.transcript ?? '';
+        const corrected = detectLocalCommand(original) ? original : correct(original);
+        const text = corrected !== original && detectLocalCommand(corrected) ? original : corrected;
         if (result.isFinal) {
           if (finalized.has(i)) continue;
           finalized.add(i);
           const finalText = text.replace(/\s+/g, ' ').trim();
-          if (finalText) dispatchUtterance(finalText, 'voice');
+          if (finalText) {
+            session.current.words += finalText.split(' ').length;
+            dispatchUtterance(finalText, 'voice');
+          }
         } else {
           if (!finalized.has(i)) interim.push(text);
         }
       }
       if (!current()) return;
-      setDraft(interim.join(' ').replace(/\s+/g, ' ').trim());
+      unconfirmed = interim.join(' ').replace(/\s+/g, ' ').trim();
+      setDraft(unconfirmed);
     };
 
     rec.onerror = (event) => {
@@ -2251,7 +2399,9 @@ function App({ initial }: { initial: AppState }) {
         return;
       }
       if (code === 'audio-capture') {
-        failVoice('No microphone was found. Check that one is connected and allowed, or type your thought instead.');
+        failVoice(settings.microphone
+          ? 'Selected microphone unavailable. Reconnect it or choose another in Settings > Voice & AI.'
+          : 'No microphone was found. Check that one is connected and allowed, or type your thought instead.');
         return;
       }
       if (code === 'network') {
@@ -2288,23 +2438,36 @@ function App({ initial }: { initial: AppState }) {
       failVoice(`Voice recognition stopped (${event.message || code}). You can keep typing instead.`);
     };
 
+    const begin = () => {
+      if (speechTrack.current) rec.start(speechTrack.current);
+      else rec.start();
+    };
     rec.onend = () => {
       if (!current()) return;
+      if (finishTimer.current !== null && unconfirmed) {
+        const recovered = unconfirmed;
+        setDrafts(previous => ({ ...previous, [boardId]: [previous[boardId], recovered].filter(Boolean).join(' ') }));
+        setTypingOn(null);
+        setExpanded(true);
+        notify('info', 'Last words were not confirmed. Review them in chat.');
+      }
+      clearFinish();
+      unconfirmed = '';
       setDraft('');
       if (wantListenRef.current && !fatalVoiceRef.current) {
         restartTimerRef.current = window.setTimeout(() => {
           restartTimerRef.current = null;
           if (!wantListenRef.current || fatalVoiceRef.current || !current()) return;
           try {
-            rec.start();
+            begin();
           } catch {
             if (recognitionRef.current === rec) {
-              recognitionRef.current = null;
               failVoice('Voice recognition couldn’t restart. Tap the mic to try again, or type instead.');
             }
           }
         }, 260);
       } else {
+        releaseSpeechTrack();
         recognitionRef.current = null;
         setListening(false);
         setStarting(false);
@@ -2312,20 +2475,66 @@ function App({ initial }: { initial: AppState }) {
     };
 
     recognitionRef.current = rec;
+    setStarting(true);
+    if (voice === 'browser' && settings.microphone) {
+      if (!supportsSpeechTrack()) {
+        failVoice('Browser speech cannot select this microphone here. Choose a local voice or System default in Settings > Voice & AI.');
+        return;
+      }
+      void openMicrophone(settings.microphone).then(stream => {
+        if (!current()) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        const track = stream.getAudioTracks()[0];
+        if (!track) throw new Error('No audio track');
+        speechTrack.current = track;
+        track.onended = () => { if (current()) rec.onerror?.({ error: 'audio-capture' }); };
+        begin();
+      }).catch(error => {
+        if (current()) rec.onerror?.({ error: error?.name === 'NotAllowedError' ? 'not-allowed' : 'audio-capture' });
+      });
+      return;
+    }
     try {
-      rec.start();
-      setStarting(true);
+      begin();
     } catch (error) {
       recognitionRef.current = null;
       failVoice(
         `Voice recognition couldn’t start (${error instanceof Error ? error.message : 'unknown error'}). Try typing instead.`,
       );
     }
-  }, [failVoice, dispatchUtterance, voiceProblem, visibleBoardText]);
+  }, [failVoice, dispatchUtterance, voiceProblem, visibleBoardText, settings.microphone, settings.vocabulary, refineSpeech, releaseSpeechTrack, clearFinish, notify]);
+
+  useEffect(() => releaseStandby, [prefs.voice, refineSpeech]);
+
+  const prepareVoice = () => {
+    if (ready && !listening && !starting && !finishing && available[prefs.voice]) prepareLocalVoice(prefs.voice, refineSpeech);
+  };
 
   const onMicClick = () => {
     if (!ready) {
       notify('info', 'Checking your voice and AI settings. Try again in a moment.');
+      return;
+    }
+    if (finishTimer.current !== null) return;
+    const rec = recognitionRef.current;
+    if (listening && rec && restartTimerRef.current === null) {
+      wantListenRef.current = false;
+      setListening(false);
+      setFinishing(true);
+      finishTimer.current = window.setTimeout(() => {
+        if (recognitionRef.current !== rec) return;
+        rec.onend?.();
+        rec.abort();
+      }, refineSpeech ? 13000 : 4500);
+      try {
+        rec.stop();
+      } catch {
+        rec.onend?.();
+        rec.abort();
+      }
+      releaseSpeechTrack();
       return;
     }
     if (listening || starting) {
@@ -2351,6 +2560,14 @@ function App({ initial }: { initial: AppState }) {
     }
     startListening();
   };
+
+  useEffect(() => {
+    const capture = () => {
+      if (!modalRef.current && !handoffOpenRef.current && !document.querySelector('dialog[open]')) onMicClick();
+    };
+    window.addEventListener('spoke:capture', capture);
+    return () => window.removeEventListener('spoke:capture', capture);
+  }, [onMicClick]);
 
   const confirmPrivacy = () => {
     const voice = prefsRef.current.voice;
@@ -2449,6 +2666,33 @@ function App({ initial }: { initial: AppState }) {
       void 0;
     }
     downloadBlob(new Blob([content], { type: 'application/json' }), 'spoke-recovery.json');
+  };
+
+  const saveProject = async () => {
+    setMenuOpen(false);
+    try {
+      const { exportProject } = await import('./projectFile.ts');
+      downloadBlob(await exportProject(doc.title, board), `${slugify(doc.title)}.spoke.json`);
+    } catch {
+      notify('error', 'Could not export the board. Check that images are available and the file fits within 32 MB.');
+    }
+  };
+
+  const loadProject = async (file: File) => {
+    try {
+      const { openProject } = await import('./projectFile.ts');
+      const project = await openProject(file);
+      const copy = createDoc(project.title || 'Imported board', project.board, Date.now());
+      const current = latestRef.current;
+      const saved = serializeWorkspace({ boards: [...current.boards, copy], activeId: copy.id });
+      if (new Blob([saved]).size > 8 * 1024 * 1024) throw new Error();
+      stopListening();
+      dispatch({ type: 'new-board', doc: copy });
+      setTool('select');
+      notify('success', 'Opened the project as a new board.');
+    } catch {
+      notify('error', 'Cannot open this project. Check the file format, its 32 MB limit and available workspace space.');
+    }
   };
 
   const handleNewBoard = () => {
@@ -2599,10 +2843,10 @@ function App({ initial }: { initial: AppState }) {
   useEffect(() => {
     if (studio.resultTick === 0 || autoInsightRef.current) return;
     autoInsightRef.current = true;
-    if (!settings.autoNotebook && !panelOpen) return;
+    if (!settings.autoNotebook || panelOpen) return;
     if (typeof window.matchMedia !== 'function' || !window.matchMedia('(min-width: 900px)').matches) return;
     focusPanelRef.current = false;
-    setPanelTab('insight');
+    setPanelTab('transcript');
     setPanelOpen(true);
   }, [studio.resultTick, settings.autoNotebook, panelOpen]);
 
@@ -2644,6 +2888,7 @@ function App({ initial }: { initial: AppState }) {
   }, [state.notice]);
 
   useEffect(() => {
+    pendingCleanup.current = null;
     pendingHandoffRef.current = null;
     studioRef.current?.interrupt(true);
     stopListening();
@@ -2732,13 +2977,21 @@ function App({ initial }: { initial: AppState }) {
     if (!panelOpen) return;
     const body = panelBodyRef.current;
     if (!body) return;
+    followTranscript.current = true;
     body.scrollTop = panelTab === 'transcript' ? body.scrollHeight : 0;
-  }, [panelOpen, panelTab, doc.transcript.length]);
+  }, [panelOpen, panelTab, activeId]);
+
+  useEffect(() => {
+    const body = panelBodyRef.current;
+    if (body && panelTab === 'transcript' && followTranscript.current) body.scrollTop = body.scrollHeight;
+  }, [panelTab, doc.transcript.length, draft, showStats]);
 
   useEffect(() => {
     return () => {
       pendingHandoffRef.current = null;
       wantListenRef.current = false;
+      if (finishTimer.current !== null) window.clearTimeout(finishTimer.current);
+      releaseSpeechTrack();
       if (restartTimerRef.current !== null) {
         window.clearTimeout(restartTimerRef.current);
         restartTimerRef.current = null;
@@ -2763,6 +3016,11 @@ function App({ initial }: { initial: AppState }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (handoffOpen || modal || templates || drawer) return;
+      if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        setModal({ type: 'search' });
+        return;
+      }
       if (event.key === ',' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         setModal({ type: 'settings' });
@@ -3017,8 +3275,8 @@ function App({ initial }: { initial: AppState }) {
             </button>
           }
         >
-          <EditorSettings settings={settings} update={updateSettings} temporary={temporary || providerTemporary} voiceFirst={modal.type === 'providers'}>
-            <ProviderSettings {...{ prefs, applyPrefs, available, ready, refresh }} />
+          <EditorSettings settings={settings} update={updateSettings} temporary={temporary || providerTemporary} voiceFirst={modal.type === 'providers'} browserVoice={prefs.voice === 'browser'} canRefine={prefs.voice === 'moonshine' && available.parakeet === true}>
+            <ProviderSettings {...{ prefs, applyPrefs, available, ready, refresh }} voiceOnly={modal.type === 'providers'} />
           </EditorSettings>
         </Modal>
       );
@@ -3031,6 +3289,50 @@ function App({ initial }: { initial: AppState }) {
           onSave={handleRenameSave}
         />
       );
+    } else if (modal.type === 'structure') {
+      modalNode = <Modal title="Frames and fields" icon={<FolderOpen size={18}/>} onClose={() => setModal(null)}>
+        <Structure board={board} selected={selected} select={ids => { handleSelect(ids); setModal(null); }}
+          apply={next => { handleChange(next); setModal(null); }} />
+      </Modal>;
+    } else if (modal.type === 'search') {
+      modalNode = <Modal title="Search workspace" icon={<Search size={18}/>} onClose={() => setModal(null)}>
+        <WorkspaceSearch boards={boards} choose={hit => {
+          setModal(null);
+          if (hit.boardId !== activeId) handleSwitchBoard(hit.boardId);
+          if (hit.turn) {
+            openPanel('transcript');
+            const turn = hit.turn;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              const el = document.getElementById(`turn-${turn}`);
+              el?.scrollIntoView({ block: 'center' });
+              el?.focus({ preventScroll: true });
+            }));
+          } else {
+            closePanel(false);
+            const id = hit.item;
+            if (id) requestAnimationFrame(() => {
+              handleSelect([id]);
+              canvasRef.current?.focus(id);
+            });
+          }
+        }} />
+      </Modal>;
+    } else if (modal.type === 'clear-transcripts') {
+      const total = state.boards.reduce((n, board) => n + board.transcript.length, 0);
+      modalNode = <Modal title="Clear all transcripts?" icon={<Trash2 size={19} />} tone="danger"
+        onClose={() => setModal(null)} footer={<>
+          <button type="button" className="btn btn-ghost" data-autofocus onClick={() => setModal(null)}>Cancel</button>
+          <button type="button" className="btn btn-danger" onClick={() => {
+            pendingCleanup.current = null;
+            studio.interrupt(true);
+            studio.noteManualChange();
+            dispatch({ type: 'clear-transcripts' });
+            setModal(null);
+          }}>Clear all transcripts</button>
+        </>}>
+        <p>Remove {total} entries and their decision source links across all {state.boards.length} boards in this workspace? This cannot be undone.</p>
+        <p>Canvas objects, insights, undo history and published snapshots stay intact.</p>
+      </Modal>;
     } else if (modal.type === 'delete-board') {
       const count = board.items.length;
       modalNode = (
@@ -3132,7 +3434,7 @@ function App({ initial }: { initial: AppState }) {
             <p>
               Boards, insights and transcripts are saved in this browser’s local storage, with a
               backup kept in Spoke’s local vault. Spoke’s local server reaches the AI engine and voice
-              provider you have selected: partial captions, finished thoughts, recent turns, selections,
+              provider you have selected: finished thoughts, recent turns, selections,
               the project summary and board content are sent to Nexus Auto (Fireworks) or Gemini to update the
               board, and while the mic is on your audio goes to the voice provider you chose. Local
               mode applies finished thoughts on this device with local rules instead.
@@ -3193,7 +3495,7 @@ function App({ initial }: { initial: AppState }) {
 
   return (
     <div
-      className={`app${isEmptyBoard ? ' is-empty' : ''}${navigatorVisible ? ' navigator-open' : ''}${selected.length ? ' has-selection' : ''}${panelOpen ? ' panel-open' : ''}`}
+      className={`app${isEmptyBoard ? ' is-empty' : ''}${navigatorVisible ? ' navigator-open' : ''}${selected.length ? ' has-selection' : ''}${panelOpen ? ' transcript-open' : ''}${settings.motion ? '' : ' no-motion'}`}
     >
       <div className="stage" onPointerDown={() => { setExpanded(false); setTemplates(false); }}
         onDragOver={event => event.preventDefault()}
@@ -3246,6 +3548,11 @@ function App({ initial }: { initial: AppState }) {
               </button>
             </div>
             <div className="board-switch-wrap" ref={boardMenuRef}>
+              <input hidden type="file" accept=".json" ref={projectInput} aria-label="Open Spoke project file" onChange={event => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void loadProject(file);
+              }} />
               <button
                 ref={boardTriggerRef}
                 type="button"
@@ -3296,6 +3603,16 @@ function App({ initial }: { initial: AppState }) {
                   <div className="menu-divider" role="separator" />
                   <button type="button" role="menuitem" className="menu-action" onClick={handleNewBoard}>
                     <Plus size={16} strokeWidth={2.1} aria-hidden="true" /> New blank board
+                  </button>
+                  <button type="button" role="menuitem" className="menu-action" onClick={() => {
+                    setMenuOpen(false);
+                    projectInput.current?.click();
+                  }}>
+                    <FolderOpen size={16} aria-hidden="true" /> Open project as copy
+                  </button>
+                  <button type="button" role="menuitem" className="menu-action" onClick={saveProject}
+                    title="Board, insights and images only. Excludes transcript and undo history.">
+                    <Download size={16} aria-hidden="true" /> Save board to file
                   </button>
                   <button
                     type="button"
@@ -3376,6 +3693,7 @@ function App({ initial }: { initial: AppState }) {
           </div>
 
           <div className="pill-group" role="group" aria-label="Activity and export">
+            <button type="button" className="icon-btn find-workspace" aria-label="Search workspace" title="Search workspace (Ctrl+K)" onClick={() => setModal({ type: 'search' })}><Search size={16}/></button>
             {!navigatorVisible && <button type="button" className="icon-btn settings-btn" onClick={() => setModal({ type: 'settings' })} aria-label="Settings"><Settings size={17} /></button>}
             <button
               ref={panelTriggerRef}
@@ -3523,6 +3841,8 @@ function App({ initial }: { initial: AppState }) {
               <Layers size={15} strokeWidth={2.1} aria-hidden="true" />
               <span>{allSameGroup ? 'Ungroup' : 'Group'}</span>
             </button>
+            <Arrange board={board} selected={selected} apply={handleChange} />
+            <button type="button" className="ctx-icon-btn" aria-label="Frames and fields" title="Frames and fields" onClick={() => setModal({ type: 'structure' })}><FolderOpen size={16}/></button>
             <button type="button" className="ctx-icon-btn" onClick={duplicateSelection} aria-label="Duplicate selection" title="Duplicate selection">
               <Copy size={15} />
             </button>
@@ -3644,29 +3964,24 @@ function App({ initial }: { initial: AppState }) {
           </button>
         </nav>
         <div className="voice-tools">
-          <button type="button" className="mic-btn" disabled={!ready} onClick={() => { setTemplates(false); onMicClick(); }}
-            aria-label={listening ? 'Stop listening' : starting ? 'Cancel voice input' : 'Start voice input'}
+          <button type="button" className="mic-btn" disabled={!ready || finishing} onPointerEnter={prepareVoice} onFocus={prepareVoice} onClick={() => { setTemplates(false); onMicClick(); }}
+            aria-label={finishing ? 'Finishing transcript' : listening ? 'Stop listening' : starting ? 'Cancel voice input' : 'Start voice input'}
             aria-pressed={listening} title={listening ? 'Stop listening' : 'Speak'}>
             {listening || starting ? <Square size={15} fill="currentColor" /> : <Mic size={19} />}
           </button>
           <button ref={chatToggle} type="button" className="expand-chat" aria-label={expanded ? 'Collapse chat' : 'Expand into chat'}
             data-draft={Boolean(typed.trim())} aria-controls="board-chat"
-            aria-expanded={expanded || listening || starting} title={expanded ? 'Collapse chat' : typed ? 'Resume draft (/)' : 'Expand into chat (/)'}
+            aria-expanded={expanded || listening || starting || finishing} title={expanded ? 'Collapse chat' : typed ? 'Resume draft (/)' : 'Expand into chat (/)'}
             onClick={() => { setTemplates(false); setExpanded(!expanded); }}>
             {!expanded && studio.busy ? <LoaderCircle className="spin" size={18}/> : expanded ? <ChevronsUpDown size={19}/> : <MessageSquarePlus size={19}/>}
           </button>
         </div>
 
-        <div id="board-chat" className="composer-wrap popped" hidden={!expanded && !listening && !starting}>
+        <div id="board-chat" className="composer-wrap popped" hidden={!expanded && !listening && !starting && !finishing}>
+          {finishing && <div role="status" className="ai-status"><LoaderCircle className="spin" size={15} /> Finishing transcript… {draft}</div>}
+          {starting && <div role="status" className="ai-status"><LoaderCircle className="spin" size={15} /> Starting microphone…</div>}
           {listening ? (
-            <div className="listen-bubble" role="status" aria-live="polite">
-              <span className="live-dot" aria-hidden="true" />
-              <span className="listen-label">
-                Listening{prefs.voice !== 'browser' ? ` · ${voiceLabel(prefs.voice)}` : ''}
-              </span>
-              <span className={`heard${draft ? '' : ' is-empty'}`}>
-                {draft ? `“${draft}”` : 'Speak a thought or a command…'}
-              </span>
+            <VoiceBar draft={draft} voice={voiceLabel(prefs.voice)} session={session.current}>
               {draft && <button type="button" aria-label="Edit live caption" onClick={() => {
                 stopListening();
                 setTyped([typed, draft].filter(Boolean).join(' '));
@@ -3674,7 +3989,7 @@ function App({ initial }: { initial: AppState }) {
                 setExpanded(true);
                 inputRef.current?.focus();
               }}><Pencil size={16}/></button>}
-            </div>
+            </VoiceBar>
           ) : null}
           {typedDraft && !studio.busy ? (
             <div className="ai-status" role="status">
@@ -3720,18 +4035,13 @@ function App({ initial }: { initial: AppState }) {
               enterKeyHint="send"
               spellCheck
             />
-            <button
-              type="button"
-              className="provider-btn"
-              onClick={() => setModal({ type: 'providers' })}
-              aria-label={ready ? engineLabel : 'Checking providers'}
-              aria-haspopup="dialog"
-              title={`${engineLabel} · Voice and AI provider settings`}
-            >
-              <Sparkles size={15} aria-hidden="true" />
-              <span className="provider-btn-label">{ready ? engineLabel : 'Checking...'}</span>
-              <ChevronDown size={13} aria-hidden="true" />
-            </button>
+            <div className="composer-actions">
+              <button className="provider-btn" type="button" aria-label="Choose microphone" aria-haspopup="dialog"
+                onClick={() => setModal({ type: 'providers' })} title="Choose microphone (stops listening)">
+                <Mic size={15} /> Microphone <ChevronDown size={13} />
+              </button>
+              <button type="button" onClick={() => openHandoff()} title="Review handoff"><Sparkles size={14}/> Build</button>
+            </div>
             <button
               type="submit"
               className="send-btn"
@@ -3754,10 +4064,12 @@ function App({ initial }: { initial: AppState }) {
           >
             <div className="panel-head">
               <div>
-                <h2 className="panel-title">Board activity</h2>
-                <p className="panel-sub">What it means, what was said, how it changed.</p>
+                <h2 className="panel-title">{panelTab === 'transcript' ? 'Transcript' : 'Activity'}</h2>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 'none' }}>
+                {panelTab === 'transcript' && state.boards.some(b => b.transcript.length > 0) &&
+                  <button className="panel-close" type="button" aria-label="Clear all transcripts" title="Clear all transcripts"
+                    onClick={() => setModal({ type: 'clear-transcripts' })}><Trash2 size={16} /></button>}
                 {panelTab === 'transcript' && doc.transcript.length > 0 ? (
                   <button
                     type="button"
@@ -3783,8 +4095,9 @@ function App({ initial }: { initial: AppState }) {
             >
               {(
                 [
-                  ['insight', 'Insight', insightCount],
                   ['transcript', 'Transcript', doc.transcript.length],
+                  ['topics', 'Topics', board.items.length],
+                  ['insight', 'Insight', insightCount],
                   ['outline', 'Outline', board.items.length],
                   ['history', 'History', doc.past.length + doc.future.length],
                 ] as [PanelTab, string, number][]
@@ -3806,7 +4119,32 @@ function App({ initial }: { initial: AppState }) {
               ))}
             </div>
 
-            <div className="panel-body" ref={panelBodyRef} role="tabpanel">
+            {panelTab === 'transcript' && <>
+              <button className="stats-toggle" type="button" aria-expanded={showStats} onClick={() => setShowStats(!showStats)}>
+                Pace & voice input <ChevronDown size={14} />
+              </button>
+              {showStats && <VoiceStats session={session.current} active={listening} voice={voiceLabel(prefs.voice)} draft={draft} />}
+            </>}
+            <div className="panel-body" ref={panelBodyRef} role="tabpanel" onScroll={event => {
+              const el = event.currentTarget;
+              followTranscript.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
+            }}>
+              {panelTab === 'topics' && <TopicView board={board}
+                onFocus={id => {
+                  closePanel(false);
+                  handleSelect([id]);
+                  requestAnimationFrame(() => canvasRef.current?.focus(id));
+                }}
+                onReview={() => {
+                  if (studio.isBusy()) {
+                    notify('info', 'Finish the current thought before reviewing these topics.');
+                    return;
+                  }
+                  const items = board.items.filter(item => item.status === 'accepted');
+                  const ids = new Set(items.map(item => item.id));
+                  setTopicScope({ items, edges: board.edges.filter(edge => ids.has(edge.from) && ids.has(edge.to)) });
+                  openHandoff();
+                }} />}
               {panelTab === 'insight' ? (
                 <InsightView
                   insight={insight}
@@ -3816,7 +4154,7 @@ function App({ initial }: { initial: AppState }) {
               ) : null}
 
               {panelTab === 'transcript' ? (
-                doc.transcript.length === 0 ? (
+                doc.transcript.length === 0 && !draft ? (
                   <div className="panel-empty">
                     <span className="panel-empty-icon" aria-hidden="true">
                       <Mic size={21} strokeWidth={2.1} />
@@ -3830,11 +4168,13 @@ function App({ initial }: { initial: AppState }) {
                 ) : (
                   <div className="transcript-list">
                     {doc.transcript.map((entry) => (
-                      <article
+                      <span
                         key={entry.id}
+                        id={`turn-${entry.id}`} tabIndex={-1}
+                        title={`${timeLabel(entry.at)} · ${entry.source} · ${entry.detail ?? (entry.pending ? 'Processing' : 'Captured')}`}
                         className={`transcript-item${entry.source === 'voice' ? ' is-voice' : ''}`}
                       >
-                        <div className="transcript-meta">
+                        <span className="transcript-meta">
                           <span className="source-chip">
                             {entry.source === 'voice' ? (
                               <Mic size={12} strokeWidth={2.2} aria-hidden="true" />
@@ -3849,10 +4189,11 @@ function App({ initial }: { initial: AppState }) {
                               ? `Thinking with ${engineLabel}…`
                               : entry.detail ?? (entry.changed ? 'Board updated' : 'No board change')}
                           </span>
-                        </div>
-                        <p className="transcript-text">{entry.text}</p>
-                      </article>
+                        </span>
+                        <span className="transcript-text">{entry.text}</span>{' '}
+                      </span>
                     ))}
+                    {draft && <span className="live-transcript">{draft}</span>}
                   </div>
                 )
               ) : null}
@@ -3907,6 +4248,7 @@ function App({ initial }: { initial: AppState }) {
                                   </span>
                                   <span aria-hidden="true">·</span>
                                   <span>{kindLabel(item.kind)}</span>
+                                  {progress?.has(item.id) && <span>{progress.get(item.id)}</span>}
                                 </span>
                               </button>
                               {!['ink', 'arrow', 'image'].includes(item.kind) && <button
@@ -3940,6 +4282,13 @@ function App({ initial }: { initial: AppState }) {
 
               {panelTab === 'history' ? (
                 <>
+                  <Versions key={activeId} versions={doc.versions ?? []}
+                    save={label => dispatch({ type: 'save-version', label, at: Date.now() })}
+                    restore={version => {
+                      studio.interrupt(true);
+                      dispatch({ type: 'restore-version', version, at: Date.now() });
+                      requestAnimationFrame(fitBoard);
+                    }} />
                   <div className="history-top">
                     <button
                       type="button"
@@ -4034,11 +4383,6 @@ function App({ initial }: { initial: AppState }) {
               ) : null}
             </div>
 
-            <div className="panel-foot">
-              <Lock size={13} strokeWidth={2.1} aria-hidden="true" />
-              Boards and transcripts are saved in this browser. Cloud engines and hosted voices
-              receive what you send while they are selected.
-            </div>
           </aside>
         ) : null}
 
@@ -4087,16 +4431,23 @@ function App({ initial }: { initial: AppState }) {
       {handoffOpen && handoffDestination === 't3' ? (
         <Modal title="Start a T3 Code agent" icon={<Sparkles size={18}/>} wide onClose={() => { if (!launchBusy) setHandoffOpen(false); }}>
           <Suspense fallback="Loading...">
-            <T3Launch board={board} title={doc.title} selected={selected} engine={prefs.engine} busy={launchBusy} setBusy={setLaunchBusy} />
+            <T3Launch boardId={activeId} board={board} title={doc.title} selected={selected} engine={prefs.engine} busy={launchBusy} setBusy={setLaunchBusy} />
           </Suspense>
         </Modal>
       ) : handoffOpen ? (
         <Suspense fallback={<div className="toast" role="status">Opening handoff review…</div>}>
           <Handoff
-            board={board}
+            board={topicScope ?? board}
+            boardId={activeId}
+            focusItem={id => {
+              setTopicScope(null);
+              setHandoffOpen(false);
+              handleSelect([id]);
+              requestAnimationFrame(() => canvasRef.current?.focus(id));
+            }}
             title={doc.title}
-            selected={selected}
-            onClose={() => setHandoffOpen(false)}
+            selected={topicScope ? [] : selected}
+            onClose={() => { setTopicScope(null); setHandoffOpen(false); }}
             engine={prefs.engine}
             initialDestination={handoffDestination ?? settings.destination}
           />

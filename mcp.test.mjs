@@ -230,7 +230,7 @@ test('service starts empty on an ephemeral loopback port and exposes the MCP lau
 
   const tools = await mcp.listTools();
   const names = tools.tools.map((tool) => tool.name).sort();
-  assert.deepEqual(names, ['get_board_image', 'get_handoff', 'list_handoffs']);
+  assert.deepEqual(names, ['get_board_image', 'get_handoff', 'list_handoffs', 'report_progress']);
   const listed = await callTool(mcp, 'list_handoffs');
   assert.notEqual(listed.isError, true);
   assert.match(textOf(listed), /No approved Spoke snapshots are available/);
@@ -357,6 +357,63 @@ test('MCP retrieval returns text and image byte-for-byte matching the published 
   assert.equal(unknownImage.content.some((item) => item.type === 'image'), false);
 });
 
+function progressRequest(id, options) {
+  return fetch(`${base}${API}/${id}/progress`, options);
+}
+
+test('only MCP can append progress for active snapshot items; histories stay separate and local', async () => {
+  const initial = await progressRequest(firstId);
+  assert.equal(initial.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await initial.json(), { ok: true, id: firstId, progress: [] });
+  assert.equal((await progressRequest(firstId, { headers: { Origin: 'https://example.com' } })).status, 403);
+  const headers = { Origin: base, 'x-spoke-handoff': '1', 'Content-Type': 'application/json' };
+  assert.equal((await progressRequest(firstId, { method: 'POST', headers })).status, 405);
+  const args = { id: firstId, status: 'started', message: 'Working on the parser', itemIds: ['item-a'] };
+  for (const invalid of [
+    { id: '../draft' }, { id: `h_${'0'.repeat(32)}` }, { status: 'yes' }, { itemIds: ['item-x'] },
+    { itemIds: ['item-a', 'item-a'] }, { message: ' ' }, { message: 'x'.repeat(501) },
+    { message: 'a\u0000b' }, { createdAt: 'spoofed' },
+  ]) {
+    const result = await callTool(mcp, 'report_progress', { ...args, ...invalid });
+    assert.equal(result.isError, true, JSON.stringify(invalid));
+  }
+  assert.deepEqual((await (await progressRequest(firstId)).json()).progress, []);
+  const dir = path.join(storeDir, 'snapshots', firstId);
+  const meta = await fs.readFile(path.join(dir, 'meta.json'));
+  assert.notEqual((await callTool(mcp, 'report_progress', args)).isError, true);
+  const peer = await startMcp();
+  try {
+    const updates = await Promise.all([peer, mcp].map((client, index) =>
+      callTool(client, 'report_progress', { id: firstId, status: 'in_progress', message: `Task ${index}` }),
+    ));
+    assert.ok(updates.every(update => !update.isError));
+  } finally {
+    await peer.close();
+  }
+  const { progress } = await (await progressRequest(firstId)).json();
+  const { createdAt } = progress[0];
+  assert.equal(new Date(createdAt).toISOString(), createdAt);
+  assert.deepEqual(progress[0], { createdAt, status: args.status, message: args.message, itemIds: args.itemIds });
+  assert.deepEqual(progress.slice(1).map(update => update.message).sort(), ['Task 0', 'Task 1']);
+  assert.deepEqual((await (await progressRequest(secondId)).json()).progress, []);
+  assert.deepEqual(await fs.readFile(path.join(dir, 'meta.json')), meta);
+  assert.equal(JSON.stringify(await getService()).includes(args.message), false);
+  assert.equal(textOf(await callTool(mcp, 'get_handoff', { id: firstId })).includes(args.message), false);
+  const file = path.join(dir, 'progress.json');
+  const original = await fs.readFile(file);
+  const changed = JSON.parse(original);
+  changed.progress[0].itemIds = ['item-x'];
+  await fs.writeFile(file, JSON.stringify(changed));
+  try {
+    const denied = await progressRequest(firstId);
+    assert.equal(denied.status, 500);
+    assert.equal((await denied.text()).includes(args.message), false);
+    assert.equal((await callTool(mcp, 'report_progress', args)).isError, true);
+  } finally {
+    await fs.writeFile(file, original);
+  }
+});
+
 test('revocation removes MCP access to the revoked handoff while the other stays retrievable', async () => {
   const unguarded = await revokeRequest(firstId, { Origin: undefined });
   assert.equal(unguarded.status, 403);
@@ -370,6 +427,9 @@ test('revocation removes MCP access to the revoked handoff while the other stays
   assert.equal(revokedBody.handoff.id, firstId);
   assert.equal(typeof revokedBody.handoff.revokedAt, 'string');
   const revokedAt = revokedBody.handoff.revokedAt;
+  assert.equal((await progressRequest(firstId)).status, 404);
+  const deniedReport = await callTool(mcp, 'report_progress', { id: firstId, status: 'completed', message: 'Done' });
+  assert.equal(deniedReport.isError, true);
 
   const again = await revokeRequest(firstId);
   assert.equal(again.status, 200);

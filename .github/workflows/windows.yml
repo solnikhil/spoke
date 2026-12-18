@@ -1,0 +1,103 @@
+name: Windows verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - id: version
+        run: node ci/version.mjs
+      - run: npm ci
+      - run: npm test
+      - name: Check desktop packaging readiness
+        run: node ci/package.mjs
+      - name: Evaluate offline scenarios
+        run: |
+          New-Item -ItemType Directory reports
+          node evaluation.ts > reports/evaluation.json
+          exit $LASTEXITCODE
+      - run: npm run release
+      - name: Locate Windows package
+        shell: pwsh
+        run: |
+          $archives = @(Get-ChildItem release/Spoke-*.zip -File)
+          if ($archives.Count -ne 1) { throw 'Expected exactly one Windows archive' }
+          "ARCHIVE=$($archives[0].FullName)" >> $env:GITHUB_ENV
+          "APP_ROOT=$($archives[0].DirectoryName)\$($archives[0].BaseName)" >> $env:GITHUB_ENV
+          "SPOKE_VAULT_ROOT=$env:RUNNER_TEMP\vault" >> $env:GITHUB_ENV
+          "SPOKE_HANDOFF_DIR=$env:RUNNER_TEMP\handoffs" >> $env:GITHUB_ENV
+      - name: Prepare browser
+        run: |
+          if (!(Test-Path "$env:ProgramFiles\Google\Chrome\Application\chrome.exe")) {
+            npx --no-install playwright install chrome
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          npx --no-install playwright install chromium
+      - name: Check SHA-256 and smoke test extracted archive
+        run: npm run check:release -- "$env:ARCHIVE"
+      - name: Browser suite on loopback
+        run: node ci/browser.mjs ui "$env:APP_ROOT" reports
+      - name: Measure seeded sessions and simulated canvas draws
+        run: |
+          foreach ($cap in 48, 200, 256) {
+            node sessionSoak.ts --turns=1000 --cap=$cap --seed=20261217 --budget=120000 > "reports/current-$cap.json"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          node ci/browser.mjs canvas "$env:APP_ROOT" reports
+      - name: Enforce latency, storage and integrity budgets
+        run: node ci/budgets.mjs reports
+      - run: npm run desktop:installer
+      - name: Verify desktop packaging, update metadata and signing readiness
+        run: node ci/package.mjs --built --report reports/package.json
+      - run: npm run desktop:smoke
+      - name: Check reports and diagnostics for private data
+        if: always()
+        run: node ci/privacy.mjs reports
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: measurements-windows-${{ github.sha }}
+          path: reports/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: desktop-smoke-diagnostics-${{ github.sha }}
+          path: desktop/dist/smoke-*/diagnostics/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Spoke-v${{ steps.version.outputs.version }}-windows-x64-update-metadata
+          path: |
+            desktop/dist/build/latest.yml
+            desktop/dist/build/Spoke Setup *.exe.blockmap
+          if-no-files-found: ignore
+          compression-level: 0
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Spoke-v${{ steps.version.outputs.version }}-windows-x64
+          path: |
+            release/Spoke-*.zip
+            release/Spoke-*.zip.sha256
+            desktop/dist/build/Spoke Setup *.exe
+          if-no-files-found: error
+          compression-level: 0

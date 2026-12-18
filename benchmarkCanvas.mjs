@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { latencyStats } from './benchmarkSpeed.ts';
 
-const origin = 'http://127.0.0.1:5193';
+const port = Number(process.env.SPOKE_CANVAS_PORT ?? 5193);
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
+const origin = `http://127.0.0.1:${port}`;
 const samples = Number(process.argv[2] ?? 20);
 assert.ok(Number.isInteger(samples) && samples > 0);
 const { reports } = JSON.parse(await readFile(new URL('./nexus-run-01.json', import.meta.url)));
@@ -59,7 +61,7 @@ try {
       for (let run = -2; run < samples; run++) {
         await page.goto(origin);
         await page.locator('.guide-primary').click();
-        await page.locator('.provider-btn').filter({ hasText: 'Nexus Auto' }).waitFor();
+        await page.locator('.mic-btn:enabled').waitFor();
         const input = page.locator('.composer-input');
         await input.fill(text);
         await page.evaluate(() => document.fonts.ready.then(() => true));

@@ -32,8 +32,12 @@ try {
     await response.json();
   }
   assert.equal((await fetch(`${url}/production.mjs`)).status, 404);
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(root, 'mcp.mjs')] }));
-  assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ['get_board_image', 'get_handoff', 'list_handoffs']);
+  await client.connect(new StdioClientTransport({
+    command: process.execPath,
+    args: [join(root, 'mcp.mjs')],
+    env: { SPOKE_HANDOFF_DIR: `${root}-handoffs` },
+  }));
+  assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ['get_board_image', 'get_handoff', 'list_handoffs', 'report_progress']);
   browser = await chromium.launch({ channel: 'chrome' });
   const page = await browser.newPage();
   page.setDefaultTimeout(6000);

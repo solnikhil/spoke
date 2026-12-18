@@ -49,7 +49,7 @@ Open **Activity > Outline > Original words** to inspect a linked turn, its times
 - **Progressive canvas** - on submission Nexus mode can draw a local draft while the request starts, then replace it with provisional board updates streamed from the same request. Only the validated final response enters history, project memory or exports. An interrupted or truncated stream discards its drawings and leaves the transcript available for retry. The local Studio endpoint still returns JSON unless the client requests `application/x-ndjson` and at least one preview is available.
 - **Handoff review** - the chosen writer drafts Markdown for the destination and task from accepted and open items, their fields and their connections. When every item is included in a whole-board review, the writer also receives the current conversation summary and decisions. Selecting branches or excluding any item omits that context. The writer never receives the raw transcript. Review or edit the draft: output can be wrong. Changing the draft, task, destination, engine or scope invalidates approval.
 - **Local handoff service** — a Vite middleware plugin in `vite.config.ts` that stores approved snapshots outside the project folder and serves them to MCP clients.
-- **Read-only stdio MCP server** — `mcp.mjs`, exposing `list_handoffs`, `get_handoff` and `get_board_image`.
+- **Local stdio MCP server** — `mcp.mjs` exposes three retrieval tools and `report_progress` for separate reports. Agents cannot edit approved content or the canvas through MCP.
 - **Direct send (optional)** — after publishing, an explicit second action can deliver a snapshot to T3 Code or a generic destination; see below. Retrieval-only destinations (Cursor, Claude Code, Codex) are unaffected.
 
 ## Brainstorming
@@ -94,6 +94,8 @@ For offline recognition on Windows, run the commands for the engines you want af
 ```
 
 - Moonshine Small Streaming: English, on device, preferred on fresh profiles when installed.
+- With Moonshine and Parakeet installed, turn on **Refine Moonshine captions** under Voice & AI to check full phrases locally. This can increase startup time and memory use. Failed or unusable refinement falls back to Moonshine. Stop waits for final text; any remaining unconfirmed caption goes to the chat draft for review. Switching boards or providers cancels capture instead.
+- Compare the two paths using `npm run benchmark:speech -- --quick --engines moonshine` and the same command with `--refine`. See [offline speech testing](benchmarkSpeechREADME.md) for custom audio. Reports contain the test utterances and hypotheses; keep private recordings and results out of Git.
 - Faster Whisper Base: local CPU int8 with overlapping audio windows. Set `SPOKE_VOICE_WHISPER_LANGUAGE=auto` on the server for language detection.
 - NVIDIA Parakeet TDT v3: local windowed recognition via quantized ONNX on CPU.
 - Browser voice: requires Web Speech support and may send audio to the browser vendor. Default when Moonshine is absent.
@@ -103,7 +105,7 @@ For offline recognition on Windows, run the commands for the engines you want af
 ## Privacy, consent and local storage
 
 - Boards, insights, transcripts and history use `spoke.workspace.v1` in browser storage. A local SQLite copy is updated after edits (`%LOCALAPPDATA%\Spoke\workspaces` on Windows). Recovery of missing or corrupt data requires the original profile's workspace ID; clearing all site data removes that ID. The backup is not encrypted by Spoke. Deleting a board does not revoke published snapshots.
-- Before capture, check the disclosure for the voice and engine pair. Local recognition keeps audio on the machine, **not necessarily text**. Cloud reasoning receives partial and final captions, recent turns, board context, selections and prior project insight. Gemini Live also receives current board text. To keep both audio and content on device, select a local voice, Local rules and the Local brief.
+- Before capture, check the disclosure for the voice and engine pair. Local recognition keeps audio on the machine, **not necessarily text**. Cloud reasoning receives finalized phrases, recent turns, board context, selections and prior project insight, not interim speech. Gemini Live also receives current board text. To keep both audio and content on device, select a local voice, Local rules and the Local brief.
 - Opening cloud handoff review sends the active scope to the writer **before** publication. No MCP snapshot is published or directly sent by model output.
 - Cloud drafting supports up to 512 accepted/open items and 768 connections within the request limits. Above 200 items or 300 connections, Spoke limits the prompt data to 96 KiB, requests one overview and appends the scoped entries, visual fields and numbered connections locally. If the scope is too large, narrow the selection or use Local.
 - Approved snapshots are written by the local service to the OS app-data folder, outside the project; direct-send receipts are kept beside them in `direct/<id>.json`:
@@ -145,15 +147,30 @@ To connect a host, register the stdio server printed in the review panel. The eq
 node mcp.mjs
 ```
 
-The server is read-only and exposes three tools:
+The server exposes four tools:
 
 | Tool | Returns |
 | --- | --- |
 | `list_handoffs` | Metadata and a short brief preview for approved, non-revoked snapshots |
 | `get_handoff` | The exact approved brief and metadata for one snapshot ID |
 | `get_board_image` | The matching PNG as an MCP image block, after an integrity check |
+| `report_progress` | Append a local milestone or blocker to an approved snapshot, optionally naming its item IDs |
 
-Only approved, non-revoked snapshots are served; drafts never are. Revoking a snapshot stops future MCP reads and direct sends, but cannot recall copies a host already retrieved. Spoke tracks publish, revoke and direct-send receipts only and does not claim an agent has read or acted on a snapshot. Markdown, PNG and scoped JSON exports remain available for hosts that cannot display image blocks.
+Only approved, non-revoked snapshots are served; drafts never are. Revoking stops future MCP reads, progress submissions and direct sends, but cannot recall copies a host already retrieved. Open **Published snapshots > Agent progress** to inspect up to 50 reports. **Activity > Outline** shows per-item reports from the latest snapshot published on this board in this profile, and flags changes to the item's text, type, status or visual content since publication. A report is the connected agent's claim, not proof that code changed or tests passed. It never changes approval.
+
+## Thinking and project files
+
+Use **Ctrl+K** to search across boards, objects and transcripts. **Activity > Topics** builds a local overview, links related ideas and lists outstanding questions. Review handoff from Topics starts with accepted objects only. Review the scope and approve it explicitly. Agent evidence and human verification are separate; see [progress and verification](progress-contract.md).
+
+Select items for **Align and distribute** or **Frames and fields**. Frames wrap the selection without adding a requirement; select a frame from a member to move the collection. Frame outlines are editor-only. Screen, table, terminal and database fields are editable one line at a time. **Activity > History** stores named versions with a preview, separate from automatic undo. Restoring changes the board, not past transcripts. Named versions count toward the workspace storage limit and are not in project exports.
+
+Open chat with `/`. There is one composer. Try `Browser -> API -> Postgres` or `Cart (Items, Checkout); Payment (Card, Pay now)`. Say `clean up everything` to align cards and groups without changing their content. Undo restores the previous layout. Build opens approval review; it does not start an agent.
+
+Activity opens the current board's continuous transcript. Toggle **Pace & voice input** for the active speech provider and estimated words per minute since listening started, including pauses. The trash icon opens a confirmation covering all boards in this workspace, including decision source links but not the boards themselves. **Settings > Voice & AI > Custom spellings** applies local phrase replacements such as `post grass = Postgres` before storing captions. Hovering or focusing the mic can pre-load the selected local recognizer for up to 12 seconds without opening the microphone.
+
+Use the board name menu to save or open `.spoke.json` projects. Files contain the current editable board, insights and embedded images, including unapproved content, not the transcript, history, provider settings or published snapshots. Opening makes a new copy. File limit: 32 MiB; workspace backup limit: 8 MiB excluding images. For scoped sharing, use handoff review instead.
+
+See [Windows desktop](desktop/README.md) for the self-contained installer and [offline evaluation](EVALUATION.md) for `npm run -s evaluate`. GitHub Actions runs on Windows, checks the release and installer, and captures browser timing and seeded session reports without live inference.
 
 ## Direct send (optional)
 

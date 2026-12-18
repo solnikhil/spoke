@@ -172,6 +172,122 @@ async function readDownload(download: Download): Promise<Buffer> {
   return readFileSync(filePath as string);
 }
 
+test('the composer recognizes screens without a mode and exports a portable board without the transcript', async ({ page }) => {
+  await prepareLocalPage(page);
+  await page.goto('/');
+  await page.locator('.expand-chat').click();
+  await expect(page.getByLabel('Thinking mode')).toHaveCount(0);
+  await expect(page.locator('.composer')).not.toContainText('Nexus Auto');
+  await typeThought(page, 'Cart (Items, Checkout); Payment (Card, Pay now); Confirmation (Order number, Done)');
+  await waitForPersisted(page, 'Confirmation');
+  await typeThought(page, 'Accept the left card');
+  await waitForPersisted(page, 'Accept the left card');
+  await page.locator('.board-title-btn').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Save board to file' }).click();
+  const buffer = await readDownload(await download);
+  const project = JSON.parse(buffer.toString());
+  expect(project.board.items.map((item: { status: string }) => item.status)).toEqual(['accepted', 'proposed', 'proposed']);
+  expect(project.board.items[1].visual.lines).toEqual(['Card', 'Pay now']);
+  expect(project.transcript).toBeUndefined();
+  await page.getByLabel('Open Spoke project file').setInputFiles({ name: 'cart.spoke.json', mimeType: 'application/json', buffer });
+  await expect(page.locator('.toast-msg')).toContainText('new board');
+  await expect.poll(() => page.evaluate(key => {
+    const data = JSON.parse(localStorage.getItem(key)!);
+    return data.boards.length === 3 ? data.boards[2].board : null;
+  }, STORAGE_KEY)).toEqual(project.board);
+});
+
+test('clean up is undoable and clearing transcript history leaves the boards intact', async ({ page }) => {
+  await prepareLocalPage(page);
+  await page.goto('/');
+  await page.locator('.expand-chat').click();
+  await typeThought(page, 'Wireframe the checkout flow: Cart, Payment, Confirmation');
+  await waitForPersisted(page, 'Confirmation');
+  const boards = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).boards, STORAGE_KEY);
+  const original = await boards();
+  const topics = await openNotebook(page);
+  await showTab(topics, 'Topics');
+  await expect(topics.locator('.tv-link-route').filter({ hasText: 'Cart → Payment' })).toHaveCount(2);
+  await expect(topics.locator('.tv-link-route').filter({ hasText: 'Payment → Cart' })).toHaveCount(0);
+  await closeNotebook(page);
+  await typeThought(page, 'Can you just clean up the board?');
+  await waitForPersisted(page, 'Clean up board');
+  const after = (await boards())[0].board;
+  expect(after.edges).toEqual(original[0].board.edges);
+  expect(after.items).toHaveLength(3);
+  expect(after.items).not.toEqual(original[0].board.items);
+  await typeThought(page, 'Undo');
+  await expect.poll(async () => (await boards())[0].board).toEqual(original[0].board);
+  await page.getByRole('button', { name: /Activity: transcript/i }).click();
+  await showTab(page.locator('#spoke-panel'), 'Transcript');
+  await page.getByRole('button', { name: 'Clear all transcripts' }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('.transcript-text')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Clear all transcripts' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Clear all transcripts' }).click();
+  await expect.poll(async () => (await boards()).map((b: any) => b.transcript.length)).toEqual([0, 0]);
+  await page.reload();
+  expect((await boards()).map((b: any) => b.board)).toEqual(original.map((b: any) => b.board));
+});
+
+test('frames nest without losing their members and arranging the outer selection is undoable', async ({ page }) => {
+  await prepareLocalPage(page);
+  await page.goto('/');
+  await typeThought(page, THOUGHT);
+  await typeThought(page, SHORTCUT_THOUGHT);
+  await waitForPersisted(page, SHORTCUT_THOUGHT);
+  await page.locator('.composer-input').press('Escape');
+  await page.keyboard.press('Control+a');
+  const frame = page.getByRole('button', { name: 'Frames and fields' });
+  for (const name of ['Scope', 'Release']) {
+    await frame.click();
+    await page.getByLabel(/^Wrap /).fill(name);
+    await page.getByRole('button', { name: 'Create frame' }).click();
+    await waitForPersisted(page, `"name":"${name}"`);
+  }
+  await frame.click();
+  await page.getByRole('button', { name: 'Select Release' }).click();
+  const items = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).boards[0].board.items, STORAGE_KEY);
+  const before = await items();
+  expect(before.map((item: { frames: unknown[] }) => item.frames.length)).toEqual([2, 2]);
+  const axis = before[0].x === before[1].x ? 'y' : 'x';
+  await page.getByLabel('Align and distribute').selectOption({ label: axis === 'y' ? 'Top' : 'Left' });
+  await expect.poll(async () => new Set((await items()).map((item: Record<string, number>) => item[axis])).size).toBe(1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(items).toEqual(before);
+});
+
+test('named versions survive reload and restoring a version preserves searchable transcript entries', async ({ page }) => {
+  await prepareLocalPage(page);
+  await page.goto('/');
+  await page.locator('.expand-chat').click();
+  await typeThought(page, THOUGHT);
+  await waitForPersisted(page, THOUGHT);
+  const panel = await openNotebook(page);
+  await showTab(panel, 'History');
+  await panel.getByLabel('Version name').fill('Initial idea');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await waitForPersisted(page, 'Initial idea');
+  await closeNotebook(page);
+  await typeThought(page, SHORTCUT_THOUGHT);
+  await waitForPersisted(page, SHORTCUT_THOUGHT);
+  await page.reload();
+  await openNotebook(page);
+  await showTab(panel, 'History');
+  await panel.getByText('Initial idea', { exact: true }).click();
+  await expect(panel.getByLabel('Saved version preview')).toBeVisible();
+  await panel.getByText('Restore version').click();
+  await showTab(panel, 'Outline');
+  await expect(panel.locator('.outline-text')).toHaveCount(1);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search workspace' }).fill('booking reminder');
+  await page.locator('.workspace-search button').filter({ hasText: 'Transcript' }).click();
+  await expect(panel.locator('.transcript-item:focus')).toContainText(SHORTCUT_THOUGHT);
+  await showTab(panel, 'Topics');
+  await expect(panel.getByRole('button', { name: 'Review handoff' })).toBeEnabled();
+});
+
 test('single-click text has keyboard focus and a sweep can be cancelled or undone as one edit', async ({ page }) => {
   await prepareLocalPage(page);
   await page.goto('/');

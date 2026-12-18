@@ -1,0 +1,775 @@
+{
+  "schema": "spoke.speech-benchmark.v1",
+  "name": "Spoke offline speech benchmark",
+  "mode": "quick",
+  "generatedAt": "2026-12-18T08:18:55.358Z",
+  "durationMs": 83542.4,
+  "platform": {
+    "os": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "node": "v24.14.1",
+    "powershell": "powershell.exe"
+  },
+  "config": {
+    "quick": true,
+    "refine": true,
+    "engines": [
+      "moonshine"
+    ],
+    "conditions": [
+      {
+        "id": "clean",
+        "snrDb": null
+      },
+      {
+        "id": "noise10",
+        "snrDb": 10
+      }
+    ],
+    "sampleRate": 16000,
+    "frameMs": 80,
+    "frameBytes": 2560,
+    "pacing": "real-time",
+    "workerPerTrial": true,
+    "repeats": 1,
+    "seed": "spoke-speech-v1",
+    "trailingSilenceMs": 1600,
+    "timeoutMs": 60000,
+    "manifest": null,
+    "voice": null,
+    "rate": 0
+  },
+  "corpus": {
+    "source": "sapi",
+    "sampleCount": 4,
+    "referenceSha256": "d7b95da62fc88f472bf97d3b6fc3052865a2e8f1c62ebf9286ccbc4c1b495e0f",
+    "corpusSha256": "82ccd56de885be28d17534ded31ecf87fbb33187b9eb08f02b47ede0b348bfcd",
+    "voice": {
+      "name": "Microsoft Zira Desktop",
+      "culture": "en-US",
+      "gender": "Female",
+      "rate": 0,
+      "sapi": "Microsoft Windows NT 10.0.26300.0"
+    },
+    "manifest": null,
+    "audioDir": null,
+    "samples": [
+      {
+        "id": "general-signup",
+        "text": "Add a card for the signup form and connect it to the welcome email.",
+        "category": "general",
+        "terms": [],
+        "audioMs": 4225,
+        "audioSha256": "f8459fe724e014706572e66421bac480ce477bd0645759d889612c30dd273ca7"
+      },
+      {
+        "id": "general-clinic",
+        "text": "The clinic needs appointment reminders, patient intake, triage, and a simple discharge summary.",
+        "category": "general",
+        "terms": [],
+        "audioMs": 6275,
+        "audioSha256": "1cf55ee42e587d10465d2efa44e457a32a6273ae231c6641b9eabeb6fd3875ea"
+      },
+      {
+        "id": "technical-react",
+        "text": "Connect the React client to the GraphQL gateway and cache session data in Redis.",
+        "category": "technical",
+        "terms": [
+          "React",
+          "GraphQL",
+          "Redis"
+        ],
+        "audioMs": 5395,
+        "audioSha256": "0d4e8860a589c83c1b46062bc532e1d267b38b60038a2f552f678d3e2f7c9ef1"
+      },
+      {
+        "id": "technical-auth",
+        "text": "Configure OAuth with JWT validation and rotate the WebRTC signaling keys.",
+        "category": "technical",
+        "terms": [
+          "OAuth",
+          "JWT",
+          "WebRTC"
+        ],
+        "audioMs": 6065,
+        "audioSha256": "ba63b1b33123c47d0b9c51fa47969ab6dfa0d8cb91242273e46f0821199d890b"
+      }
+    ]
+  },
+  "counts": {
+    "trials": 8,
+    "completed": 8,
+    "failed": 0,
+    "emptyFinals": 0,
+    "referenceWords": 104,
+    "hypothesisWords": 108,
+    "substitutions": 5,
+    "deletions": 0,
+    "insertions": 4,
+    "wordErrors": 9,
+    "technicalTerms": 12,
+    "technicalTermHits": 9,
+    "firstPartial": 8,
+    "finals": 8,
+    "endpointFinals": 8,
+    "closeFinals": 0
+  },
+  "summary": {
+    "counts": {
+      "trials": 8,
+      "completed": 8,
+      "failed": 0,
+      "emptyFinals": 0,
+      "referenceWords": 104,
+      "hypothesisWords": 108,
+      "substitutions": 5,
+      "deletions": 0,
+      "insertions": 4,
+      "wordErrors": 9,
+      "technicalTerms": 12,
+      "technicalTermHits": 9,
+      "firstPartial": 8,
+      "finals": 8,
+      "endpointFinals": 8,
+      "closeFinals": 0
+    },
+    "overall": {
+      "counts": {
+        "trials": 8,
+        "completed": 8,
+        "failed": 0,
+        "emptyFinals": 0,
+        "referenceWords": 104,
+        "hypothesisWords": 108,
+        "substitutions": 5,
+        "deletions": 0,
+        "insertions": 4,
+        "wordErrors": 9,
+        "technicalTerms": 12,
+        "technicalTermHits": 9,
+        "firstPartial": 8,
+        "finals": 8,
+        "endpointFinals": 8,
+        "closeFinals": 0
+      },
+      "wer": 0.086538,
+      "werPercent": 8.654,
+      "utteranceWerMean": 0.090097,
+      "technicalWer": 0.1,
+      "generalWer": 0.074074,
+      "technicalTermRecall": 0.75,
+      "technical": {
+        "completed": 4,
+        "referenceWords": 50,
+        "wordErrors": 5,
+        "wer": 0.1
+      },
+      "general": {
+        "completed": 4,
+        "referenceWords": 54,
+        "wordErrors": 4,
+        "wer": 0.074074
+      },
+      "latencyMs": {
+        "firstPartial": {
+          "count": 8,
+          "minMs": 630.2,
+          "meanMs": 669.74,
+          "medianMs": 663.3,
+          "p95Ms": 719.9,
+          "maxMs": 719.9
+        },
+        "final": {
+          "count": 8,
+          "minMs": 4557.4,
+          "meanMs": 5741.55,
+          "medianMs": 5825.7,
+          "p95Ms": 6707.4,
+          "maxMs": 6707.4
+        },
+        "finalization": {
+          "count": 8,
+          "minMs": 39,
+          "meanMs": 292.84,
+          "medianMs": 289.8,
+          "p95Ms": 537.7,
+          "maxMs": 537.7
+        },
+        "startup": {
+          "count": 8,
+          "minMs": 3763,
+          "meanMs": 4228.45,
+          "medianMs": 4051.2,
+          "p95Ms": 5232.8,
+          "maxMs": 5232.8
+        }
+      },
+      "updates": {
+        "count": 8,
+        "minMs": 6,
+        "meanMs": 7.63,
+        "medianMs": 7.5,
+        "p95Ms": 9,
+        "maxMs": 9
+      }
+    },
+    "engines": [
+      {
+        "engine": "moonshine",
+        "counts": {
+          "trials": 8,
+          "completed": 8,
+          "failed": 0,
+          "emptyFinals": 0,
+          "referenceWords": 104,
+          "hypothesisWords": 108,
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 4,
+          "wordErrors": 9,
+          "technicalTerms": 12,
+          "technicalTermHits": 9,
+          "firstPartial": 8,
+          "finals": 8,
+          "endpointFinals": 8,
+          "closeFinals": 0
+        },
+        "wer": 0.086538,
+        "werPercent": 8.654,
+        "utteranceWerMean": 0.090097,
+        "technicalWer": 0.1,
+        "generalWer": 0.074074,
+        "technicalTermRecall": 0.75,
+        "technical": {
+          "completed": 4,
+          "referenceWords": 50,
+          "wordErrors": 5,
+          "wer": 0.1
+        },
+        "general": {
+          "completed": 4,
+          "referenceWords": 54,
+          "wordErrors": 4,
+          "wer": 0.074074
+        },
+        "latencyMs": {
+          "firstPartial": {
+            "count": 8,
+            "minMs": 630.2,
+            "meanMs": 669.74,
+            "medianMs": 663.3,
+            "p95Ms": 719.9,
+            "maxMs": 719.9
+          },
+          "final": {
+            "count": 8,
+            "minMs": 4557.4,
+            "meanMs": 5741.55,
+            "medianMs": 5825.7,
+            "p95Ms": 6707.4,
+            "maxMs": 6707.4
+          },
+          "finalization": {
+            "count": 8,
+            "minMs": 39,
+            "meanMs": 292.84,
+            "medianMs": 289.8,
+            "p95Ms": 537.7,
+            "maxMs": 537.7
+          },
+          "startup": {
+            "count": 8,
+            "minMs": 3763,
+            "meanMs": 4228.45,
+            "medianMs": 4051.2,
+            "p95Ms": 5232.8,
+            "maxMs": 5232.8
+          }
+        },
+        "updates": {
+          "count": 8,
+          "minMs": 6,
+          "meanMs": 7.63,
+          "medianMs": 7.5,
+          "p95Ms": 9,
+          "maxMs": 9
+        },
+        "conditions": {
+          "clean": {
+            "counts": {
+              "trials": 4,
+              "completed": 4,
+              "failed": 0,
+              "emptyFinals": 0,
+              "referenceWords": 52,
+              "hypothesisWords": 54,
+              "substitutions": 2,
+              "deletions": 0,
+              "insertions": 2,
+              "wordErrors": 4,
+              "technicalTerms": 6,
+              "technicalTermHits": 5,
+              "firstPartial": 4,
+              "finals": 4,
+              "endpointFinals": 4,
+              "closeFinals": 0
+            },
+            "wer": 0.076923,
+            "werPercent": 7.692,
+            "utteranceWerMean": 0.081169,
+            "technicalWer": 0.08,
+            "generalWer": 0.074074,
+            "technicalTermRecall": 0.833333,
+            "technical": {
+              "completed": 2,
+              "referenceWords": 25,
+              "wordErrors": 2,
+              "wer": 0.08
+            },
+            "general": {
+              "completed": 2,
+              "referenceWords": 27,
+              "wordErrors": 2,
+              "wer": 0.074074
+            },
+            "latencyMs": {
+              "firstPartial": {
+                "count": 4,
+                "minMs": 656.3,
+                "meanMs": 672.55,
+                "medianMs": 674.6,
+                "p95Ms": 684.7,
+                "maxMs": 684.7
+              },
+              "final": {
+                "count": 4,
+                "minMs": 4705.4,
+                "meanMs": 5818.83,
+                "medianMs": 5931.25,
+                "p95Ms": 6707.4,
+                "maxMs": 6707.4
+              },
+              "finalization": {
+                "count": 4,
+                "minMs": 147.3,
+                "meanMs": 372.25,
+                "medianMs": 402,
+                "p95Ms": 537.7,
+                "maxMs": 537.7
+              },
+              "startup": {
+                "count": 4,
+                "minMs": 3814.2,
+                "meanMs": 4465.43,
+                "medianMs": 4407.35,
+                "p95Ms": 5232.8,
+                "maxMs": 5232.8
+              }
+            },
+            "updates": {
+              "count": 4,
+              "minMs": 6,
+              "meanMs": 7.75,
+              "medianMs": 8,
+              "p95Ms": 9,
+              "maxMs": 9
+            }
+          },
+          "noise10": {
+            "counts": {
+              "trials": 4,
+              "completed": 4,
+              "failed": 0,
+              "emptyFinals": 0,
+              "referenceWords": 52,
+              "hypothesisWords": 54,
+              "substitutions": 3,
+              "deletions": 0,
+              "insertions": 2,
+              "wordErrors": 5,
+              "technicalTerms": 6,
+              "technicalTermHits": 4,
+              "firstPartial": 4,
+              "finals": 4,
+              "endpointFinals": 4,
+              "closeFinals": 0
+            },
+            "wer": 0.096154,
+            "werPercent": 9.615,
+            "utteranceWerMean": 0.099026,
+            "technicalWer": 0.12,
+            "generalWer": 0.074074,
+            "technicalTermRecall": 0.666667,
+            "technical": {
+              "completed": 2,
+              "referenceWords": 25,
+              "wordErrors": 3,
+              "wer": 0.12
+            },
+            "general": {
+              "completed": 2,
+              "referenceWords": 27,
+              "wordErrors": 2,
+              "wer": 0.074074
+            },
+            "latencyMs": {
+              "firstPartial": {
+                "count": 4,
+                "minMs": 630.2,
+                "meanMs": 666.93,
+                "medianMs": 658.8,
+                "p95Ms": 719.9,
+                "maxMs": 719.9
+              },
+              "final": {
+                "count": 4,
+                "minMs": 4557.4,
+                "meanMs": 5664.28,
+                "medianMs": 5825.7,
+                "p95Ms": 6448.3,
+                "maxMs": 6448.3
+              },
+              "finalization": {
+                "count": 4,
+                "minMs": 39,
+                "meanMs": 213.43,
+                "medianMs": 215.9,
+                "p95Ms": 382.9,
+                "maxMs": 382.9
+              },
+              "startup": {
+                "count": 4,
+                "minMs": 3763,
+                "meanMs": 3991.48,
+                "medianMs": 4051.2,
+                "p95Ms": 4100.5,
+                "maxMs": 4100.5
+              }
+            },
+            "updates": {
+              "count": 4,
+              "minMs": 6,
+              "meanMs": 7.5,
+              "medianMs": 7.5,
+              "p95Ms": 9,
+              "maxMs": 9
+            }
+          }
+        }
+      }
+    ]
+  },
+  "trials": [
+    {
+      "engine": "moonshine",
+      "condition": "clean",
+      "sampleId": "general-signup",
+      "repeat": 1,
+      "category": "general",
+      "reference": "Add a card for the signup form and connect it to the welcome email.",
+      "hypothesis": "Add a card for the sign up form and connect it to the welcome email.",
+      "completed": true,
+      "error": null,
+      "wer": 0.142857,
+      "counts": {
+        "referenceWords": 14,
+        "hypothesisWords": 15,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 1,
+        "wordErrors": 2
+      },
+      "technicalTerms": [],
+      "technicalTermHits": 0,
+      "technicalTermMisses": [],
+      "audioMs": 4225,
+      "firstPartialMs": 666.4,
+      "finalMs": 4705.4,
+      "finalizationMs": 537.7,
+      "startupMs": 4881.3,
+      "updates": 6,
+      "firstPartial": "Adventure",
+      "finalizedBy": "endpoint",
+      "audioFrames": 53,
+      "silenceFrames": 6,
+      "sentFrames": 59,
+      "normalizedReference": "add a card for the signup form and connect it to the welcome email",
+      "normalizedHypothesis": "add a card for the sign up form and connect it to the welcome email"
+    },
+    {
+      "engine": "moonshine",
+      "condition": "clean",
+      "sampleId": "general-clinic",
+      "repeat": 1,
+      "category": "general",
+      "reference": "The clinic needs appointment reminders, patient intake, triage, and a simple discharge summary.",
+      "hypothesis": "The clinic needs appointment reminders, patient intake, triage, and a simple discharge summary.",
+      "completed": true,
+      "error": null,
+      "wer": 0,
+      "counts": {
+        "referenceWords": 13,
+        "hypothesisWords": 13,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "wordErrors": 0
+      },
+      "technicalTerms": [],
+      "technicalTermHits": 0,
+      "technicalTermMisses": [],
+      "audioMs": 6275,
+      "firstPartialMs": 682.8,
+      "finalMs": 6707.4,
+      "finalizationMs": 460.5,
+      "startupMs": 5232.8,
+      "updates": 9,
+      "firstPartial": "The camera.",
+      "finalizedBy": "endpoint",
+      "audioFrames": 79,
+      "silenceFrames": 5,
+      "sentFrames": 84,
+      "normalizedReference": "the clinic needs appointment reminders patient intake triage and a simple discharge summary",
+      "normalizedHypothesis": "the clinic needs appointment reminders patient intake triage and a simple discharge summary"
+    },
+    {
+      "engine": "moonshine",
+      "condition": "clean",
+      "sampleId": "technical-react",
+      "repeat": 1,
+      "category": "technical",
+      "reference": "Connect the React client to the GraphQL gateway and cache session data in Redis.",
+      "hypothesis": "Connect the React client to the GraphQL gateway and cache session data in Redis.",
+      "completed": true,
+      "error": null,
+      "wer": 0,
+      "counts": {
+        "referenceWords": 14,
+        "hypothesisWords": 14,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "wordErrors": 0
+      },
+      "technicalTerms": [
+        "React",
+        "GraphQL",
+        "Redis"
+      ],
+      "technicalTermHits": 3,
+      "technicalTermMisses": [],
+      "audioMs": 5395,
+      "firstPartialMs": 684.7,
+      "finalMs": 5516.8,
+      "finalizationMs": 147.3,
+      "startupMs": 3814.2,
+      "updates": 7,
+      "firstPartial": "Conclusion",
+      "finalizedBy": "endpoint",
+      "audioFrames": 68,
+      "silenceFrames": 1,
+      "sentFrames": 69,
+      "normalizedReference": "connect the react client to the graphql gateway and cache session data in redis",
+      "normalizedHypothesis": "connect the react client to the graphql gateway and cache session data in redis"
+    },
+    {
+      "engine": "moonshine",
+      "condition": "clean",
+      "sampleId": "technical-auth",
+      "repeat": 1,
+      "category": "technical",
+      "reference": "Configure OAuth with JWT validation and rotate the WebRTC signaling keys.",
+      "hypothesis": "Configure OAuth with JWT validation and rotate the Web RTC signaling keys.",
+      "completed": true,
+      "error": null,
+      "wer": 0.181818,
+      "counts": {
+        "referenceWords": 11,
+        "hypothesisWords": 12,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 1,
+        "wordErrors": 2
+      },
+      "technicalTerms": [
+        "OAuth",
+        "JWT",
+        "WebRTC"
+      ],
+      "technicalTermHits": 2,
+      "technicalTermMisses": [
+        "WebRTC"
+      ],
+      "audioMs": 6065,
+      "firstPartialMs": 656.3,
+      "finalMs": 6345.7,
+      "finalizationMs": 343.5,
+      "startupMs": 3933.4,
+      "updates": 9,
+      "firstPartial": "Conclusion",
+      "finalizedBy": "endpoint",
+      "audioFrames": 76,
+      "silenceFrames": 4,
+      "sentFrames": 80,
+      "normalizedReference": "configure oauth with jwt validation and rotate the webrtc signaling keys",
+      "normalizedHypothesis": "configure oauth with jwt validation and rotate the web rtc signaling keys"
+    },
+    {
+      "engine": "moonshine",
+      "condition": "noise10",
+      "sampleId": "general-signup",
+      "repeat": 1,
+      "category": "general",
+      "reference": "Add a card for the signup form and connect it to the welcome email.",
+      "hypothesis": "Add a card for the sign-up form and connect it to the welcome email.",
+      "completed": true,
+      "error": null,
+      "wer": 0.142857,
+      "counts": {
+        "referenceWords": 14,
+        "hypothesisWords": 15,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 1,
+        "wordErrors": 2
+      },
+      "technicalTerms": [],
+      "technicalTermHits": 0,
+      "technicalTermMisses": [],
+      "audioMs": 4225,
+      "firstPartialMs": 630.2,
+      "finalMs": 4557.4,
+      "finalizationMs": 382.9,
+      "startupMs": 4043.4,
+      "updates": 6,
+      "firstPartial": "And",
+      "finalizedBy": "endpoint",
+      "audioFrames": 53,
+      "silenceFrames": 4,
+      "sentFrames": 57,
+      "normalizedReference": "add a card for the signup form and connect it to the welcome email",
+      "normalizedHypothesis": "add a card for the sign up form and connect it to the welcome email"
+    },
+    {
+      "engine": "moonshine",
+      "condition": "noise10",
+      "sampleId": "general-clinic",
+      "repeat": 1,
+      "category": "general",
+      "reference": "The clinic needs appointment reminders, patient intake, triage, and a simple discharge summary.",
+      "hypothesis": "The clinic needs appointment reminders, patient intake, triage, and a simple discharge summary.",
+      "completed": true,
+      "error": null,
+      "wer": 0,
+      "counts": {
+        "referenceWords": 13,
+        "hypothesisWords": 13,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "wordErrors": 0
+      },
+      "technicalTerms": [],
+      "technicalTermHits": 0,
+      "technicalTermMisses": [],
+      "audioMs": 6275,
+      "firstPartialMs": 719.9,
+      "finalMs": 6448.3,
+      "finalizationMs": 195.7,
+      "startupMs": 4100.5,
+      "updates": 9,
+      "firstPartial": "The cops.",
+      "finalizedBy": "endpoint",
+      "audioFrames": 79,
+      "silenceFrames": 2,
+      "sentFrames": 81,
+      "normalizedReference": "the clinic needs appointment reminders patient intake triage and a simple discharge summary",
+      "normalizedHypothesis": "the clinic needs appointment reminders patient intake triage and a simple discharge summary"
+    },
+    {
+      "engine": "moonshine",
+      "condition": "noise10",
+      "sampleId": "technical-react",
+      "repeat": 1,
+      "category": "technical",
+      "reference": "Connect the React client to the GraphQL gateway and cache session data in Redis.",
+      "hypothesis": "Connect the React client to the GraphQL gateway and cache session data in REDES.",
+      "completed": true,
+      "error": null,
+      "wer": 0.071429,
+      "counts": {
+        "referenceWords": 14,
+        "hypothesisWords": 14,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0,
+        "wordErrors": 1
+      },
+      "technicalTerms": [
+        "React",
+        "GraphQL",
+        "Redis"
+      ],
+      "technicalTermHits": 2,
+      "technicalTermMisses": [
+        "Redis"
+      ],
+      "audioMs": 5395,
+      "firstPartialMs": 660.2,
+      "finalMs": 5610.2,
+      "finalizationMs": 236.1,
+      "startupMs": 4059,
+      "updates": 7,
+      "firstPartial": "The next",
+      "finalizedBy": "endpoint",
+      "audioFrames": 68,
+      "silenceFrames": 3,
+      "sentFrames": 71,
+      "normalizedReference": "connect the react client to the graphql gateway and cache session data in redis",
+      "normalizedHypothesis": "connect the react client to the graphql gateway and cache session data in redes"
+    },
+    {
+      "engine": "moonshine",
+      "condition": "noise10",
+      "sampleId": "technical-auth",
+      "repeat": 1,
+      "category": "technical",
+      "reference": "Configure OAuth with JWT validation and rotate the WebRTC signaling keys.",
+      "hypothesis": "Configure OAuth with JWT validation and rotate the Web RTC signaling keys.",
+      "completed": true,
+      "error": null,
+      "wer": 0.181818,
+      "counts": {
+        "referenceWords": 11,
+        "hypothesisWords": 12,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 1,
+        "wordErrors": 2
+      },
+      "technicalTerms": [
+        "OAuth",
+        "JWT",
+        "WebRTC"
+      ],
+      "technicalTermHits": 2,
+      "technicalTermMisses": [
+        "WebRTC"
+      ],
+      "audioMs": 6065,
+      "firstPartialMs": 657.4,
+      "finalMs": 6041.2,
+      "finalizationMs": 39,
+      "startupMs": 3763,
+      "updates": 8,
+      "firstPartial": "And so",
+      "finalizedBy": "endpoint",
+      "audioFrames": 76,
+      "silenceFrames": 0,
+      "sentFrames": 76,
+      "normalizedReference": "configure oauth with jwt validation and rotate the webrtc signaling keys",
+      "normalizedHypothesis": "configure oauth with jwt validation and rotate the web rtc signaling keys"
+    }
+  ]
+}

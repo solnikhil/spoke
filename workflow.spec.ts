@@ -15,6 +15,8 @@ type SpeechResult = {
 };
 
 type SpeechInstance = {
+  stops: number;
+  onend: (() => void) | null;
   starts: number;
   fireStart: () => void;
   fireResult: (resultIndex: number, results: SpeechResult[]) => void;
@@ -136,7 +138,8 @@ async function installSpeechStub(page: Page): Promise<void> {
         this.starts += 1;
       }
 
-      stop() {}
+      stops = 0;
+      stop() { this.stops++; }
 
       abort() {}
 
@@ -173,7 +176,7 @@ async function speechState(page: Page): Promise<{ instances: number; starts: num
 async function fireSpeechStart(page: Page): Promise<void> {
   await page.evaluate(() => {
     const stub = (window as unknown as { __speechStub: SpeechStub }).__speechStub;
-    stub.instances[0].fireStart();
+    stub.instances.at(-1)!.fireStart();
   });
 }
 
@@ -185,7 +188,7 @@ async function fireSpeechResult(
   await page.evaluate(
     ({ index, items }) => {
       const stub = (window as unknown as { __speechStub: SpeechStub }).__speechStub;
-      stub.instances[0].fireResult(index, items);
+      stub.instances.at(-1)!.fireResult(index, items);
     },
     { index: resultIndex, items: results },
   );
@@ -268,6 +271,36 @@ test('voice input waits for start and ignores a repeated final result', async ({
   await expect(panel.locator('.transcript-item')).toHaveCount(2);
   await expect(panel.locator('.transcript-text')).toHaveText([FIRST_SPEECH, SECOND_SPEECH]);
   await expect(panel.locator('.source-chip')).toHaveText(['Voice', 'Voice']);
+});
+
+test('Stop drains the last phrase once and keeps unconfirmed words editable without committing them', async ({ page }) => {
+  await installSpeechStub(page);
+  await prepareLocalPage(page);
+  await page.goto('/');
+  const mic = page.locator('.mic-btn');
+  await mic.click();
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  await fireSpeechStart(page);
+  await fireSpeechResult(page, 0, [{ ...finalResult('Add an offline'), isFinal: false }]);
+  await mic.click();
+  await expect(mic).toBeDisabled();
+  await fireSpeechResult(page, 0, [finalResult(FIRST_SPEECH)]);
+  await fireSpeechResult(page, 0, [finalResult(FIRST_SPEECH)]);
+  const finish = () => page.evaluate(() => {
+    const instance = (window as unknown as { __speechStub: SpeechStub }).__speechStub.instances.at(-1)!;
+    instance.onend?.();
+    return instance.stops;
+  });
+  expect(await finish()).toBe(1);
+  await expect(mic).toBeEnabled();
+  await mic.click();
+  await fireSpeechStart(page);
+  await fireSpeechResult(page, 0, [{ ...finalResult('Delete selected'), isFinal: false }]);
+  await mic.click();
+  expect(await finish()).toBe(1);
+  await expect(page.locator('.composer-input')).toHaveValue('Delete selected');
+  const panel = await openNotebook(page);
+  await expect(panel.locator('.transcript-text')).toHaveText([FIRST_SPEECH]);
 });
 
 test('desktop outline edit closes the panel, focuses the editor, and saves the new label', async ({

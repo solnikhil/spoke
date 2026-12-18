@@ -1,6 +1,44 @@
 # Spoke benchmark results
 
-## Current release: Spoke-qRZqJO
+## Voice cycle, December 18
+
+Windows x64, Node 24.14.1. 488 Node checks passed with `node --experimental-strip-types --test --test-concurrency=3 --test-timeout=120000 "*.test.ts" "*.test.mjs"`. All 50 Playwright workflows, 11 Python refinement checks and 525 offline scenarios passed. A follow-up browser regression check confirmed incoming topic links retain their original direction. No live cloud reasoning or direct T3 thread launch was tested.
+
+The [Moonshine](voice-cycle/moonshine.json) and [refined](voice-cycle/refined.json) runs used matching Microsoft Zira audio: four English sentences, each clean and at 10 dB SNR. Both produced eight final results. Moonshine had 11 word errors in 104 reference words (10.6%). Checking finals with local Parakeet produced nine errors (8.7%). Both recognized 9/12 technical term occurrences. The refined clean authentication example split WebRTC into three words. Refinement remains optional. The first partial median was 690 ms and 663 ms respectively, measured after worker readiness. The difference is not evidence that a second pass makes partials faster.
+
+Reproduce with `node benchmarkSpeech.mjs --quick --engines moonshine --samples general-signup,general-clinic,technical-react,technical-auth`, then append `--refine`. These are tiny synthetic samples, not accent coverage, microphone-to-screen timings or real-user accuracy estimates.
+
+The [browser timings](voice-cycle/canvas.jsonl) use the production renderer with mocked model responses. All 100 interactions and three 1,000-turn simulations passed the configured budgets (`node ci/budgets.mjs benchmark-results/voice-cycle`). The simulations are not real-time hour-long recordings.
+
+The unsigned installer passed packaging checks and the unpacked executable passed a fresh-profile smoke test. The portable ZIP passed extraction, API, MCP discovery, browser edit, SQLite and reload checks. Neither check installs software on a clean Windows machine.
+
+Installer SHA-256: `d83729f72ac4c2f9fedda0d5842a6d7fb16721ccb69fa8205d26f9be3fe96e88`. Spoke-1ff556.zip SHA-256: `77482eea0673e23b7be87ed7d1466b4f4fa9a69d1892443037ba090f2c2714f6`.
+
+## Desktop 0.1.0 and Spoke-CuPn5R
+
+Windows x64, Node 24.14.1. The final local runs passed 377 Node tests and 45 browser workflows (two workers, retries disabled). The desktop development and unpacked application smoke checks passed, including native Windows provider module loading. The ZIP passed extraction, API, MCP discovery, browser edit, SQLite and reload checks. The installer was built but not installed. These local checks are not a hosted CI run.
+
+The [initial evaluation](evaluation-first.json) passed 504/525 scenarios. Twenty simple addition previews retained the command verb and one ambiguous ordinal created an unintended card. After correcting the draft rules and ordinal resolution, two runs passed [525/525](evaluation.json) with identical scenario texts and deterministic results. These cases exercise local rules and synthetic model outputs. See [evaluation scope](../EVALUATION.md).
+
+The [packaged canvas benchmark](next/canvas.jsonl) used 25 samples after two warmups for each combination of a simple card and a checkout wireframe at 390 and 1440 pixels. The combined measurements are time to the first matching canvas text draw, not presentation or live model latency.
+
+| Stage | Median ms | P95 ms | Max ms |
+|---|---:|---:|---:|
+| Local | 10.10 | 11.90 | 17.30 |
+| Simulated stream | 7.85 | 10.90 | 12.00 |
+| Simulated final | 7.20 | 10.40 | 18.30 |
+
+All three 1,000-turn soaks used seed 20261217. All integrity checks and budgets passed (`node ci/budgets.mjs benchmark-results/next`).
+
+| Capacity | Turn p95 ms | Save p95 ms | Peak bytes | Runtime s |
+|---|---:|---:|---:|---:|
+| [48](next/current-48.json) | 0.875 | 1.658 | 167155 | 1.85 |
+| [200](next/current-200.json) | 2.168 | 4.105 | 240624 | 4.51 |
+| [256](next/current-256.json) | 2.590 | 5.118 | 271107 | 5.17 |
+
+Installer SHA-256: `a0d9b97265bdd2da4c3ddec43a55d4b359641fbf479951649f01a1b87bba559b`. ZIP SHA-256: `5c5c48c033024bb4d29b520833a0e2413cb62170de816b2002a5c198412af673`.
+
+## Previous release: Spoke-qRZqJO
 
 350 Node tests and 44 browser tests passed with no browser retries. Extracted archive verification passed. With 1,000 turns and seed 20261217, all three runs passed all 18 checks. The 256-item run produced 40 valid brief inputs out of 40, versus 21 previously. A separate mocked endpoint test verifies that one upstream response yields a summary and a deterministic scope reference.
 

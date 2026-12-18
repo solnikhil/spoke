@@ -405,6 +405,25 @@ test("Nexus respects client abort during format fallback and does not remember i
   });
 });
 
+test("mode requests constrain cloud patches and reject unrecognized instructions", async () => {
+  upstreamCalls = [];
+  upstreamHandler = async () => nexusStream(studioPlanJson({
+    patches: [{ op: "reject", id: "i1" }, { op: "add", text: "New approach", kind: "feature", ref: "n1" }],
+  }));
+  const invalid = await post(STUDIO_ENDPOINT, studioBody({ mode: "other" }));
+  assert.equal(invalid.status, 400);
+  assert.equal(upstreamCalls.length, 0);
+  const review = await post(STUDIO_ENDPOINT, studioBody({ mode: "challenge" }));
+  assert.equal(review.status, 200);
+  assert.deepEqual(review.json.board.items, [item("i1", "Teachers assign quizzes")]);
+  assert.deepEqual(review.json.insight.questions, ["How are notes graded?"]);
+  const ideas = await post(STUDIO_ENDPOINT, studioBody({ mode: "brainstorm" }));
+  assert.equal(ideas.status, 200);
+  assert.deepEqual(ideas.json.board.items.map((i: Item) => i.status), ["accepted", "proposed"]);
+  assert.match(upstreamCalls[0].body.messages[0].content, /challenge mode/);
+  assert.match(upstreamCalls[1].body.messages[0].content, /brainstorm mode/);
+});
+
 test("Gemini keeps schema-first fallback on every turn without sharing the Nexus format memory", async () => {
   const seen: string[] = [];
   upstreamCalls = [];

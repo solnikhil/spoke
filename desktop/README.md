@@ -1,0 +1,20 @@
+# Spoke desktop for Windows x64
+
+Use a trusted, current official Node.js 24+ x64 install on the build machine. The build copies that `node.exe` into the application alongside the production service, MCP entry, Node-API DPAPI binding and renderer assets. End users do not need Node. Optional offline speech still requires a separately prepared Python environment (`SPOKE_VOICE_PYTHON`) and models.
+
+From the repository root after `npm ci`:
+
+- `npm run desktop` builds and opens the desktop app.
+- `npm run desktop:prepare` then `npm run desktop:smoke -- --dev` tests the development shell.
+- `npm run desktop:pack` then `npm run desktop:smoke` tests `desktop/dist/build/win-unpacked/Spoke.exe`.
+- `npm run desktop:installer` creates a local NSIS installer in `desktop/dist/build`. Publishing is disabled. Use a clean checkout for release builds. No update endpoint, signing credentials or automatic updater are configured. Verify signing and third-party license notices before distributing.
+
+Press **Ctrl+Shift+Space** to focus Spoke and request capture. Press **Alt** to reveal the menu, including the fallback Capture action, Always on top (**Ctrl+Shift+T**) and **Diagnostics folder**. Use standard paste, copy, file input and export controls. Electron provides OS dialogs and clipboard handling; the renderer gets no arbitrary path, IPC or clipboard reader. The preload dispatches a payload-free `spoke:capture` event on `window`; microphone access is separate and requires permission.
+
+Crash diagnostics are written locally under `diagnostics/` in the app's user data folder. Records contain only allowlisted metadata (event, reason, exit code, version, platform, port, attempt) and never board content, transcripts, file paths, URLs or credentials. If the renderer crashes, the window offers to reopen; repeated crashes within three minutes escalate to reopening without the local cache and then to a diagnostics-folder prompt instead of reloading in place. If the local service stops, Spoke offers to restart it and reload the window. Unresponsive renderers, failed loads, child process exits and update errors are recorded without interrupting work.
+
+Unsigned builds omit the update module. Signed releases require `SPOKE_UPDATE_FEED` (HTTPS directory), `SPOKE_PUBLISHER` (certificate publisher) and electron-builder signing credentials at build time. Setting the feed and publisher forces signing and includes the updater. Publish the signed NSIS package, blockmap and `latest.yml` separately. The packaged client checks at startup and every 12 hours, downloads an available release and asks before restarting. Test against a signed staging feed before distribution.
+
+Desktop uses `127.0.0.1:5185` to keep browser storage stable. It refuses a busy port instead of attaching to another process. The desktop session supplies a fresh request key for HTTP and WebSocket traffic; the direct-delivery OAuth browser callback keeps its existing state checks. The smoke command uses port 15185 and an isolated profile under `desktop/dist` with fresh `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP` and `SPOKE_*` values and without provider credentials, so it exercises a clean-machine profile; it checks rendering, preload event delivery, renderer isolation, authenticated API access and rejection of unauthenticated requests. Pass `--keep-profile` to retain the profile for inspection; failed runs keep it automatically.
+
+`node ci/package.mjs` checks the builder configuration, fuses, file list and unsigned/signed update readiness before a build. After `npm run desktop:installer`, `node ci/package.mjs --built` verifies the prepared app, packaged runtime, installer, absence of update metadata in unsigned builds, and for signed builds the `latest.yml` digest and Authenticode publisher. `node ci/privacy.mjs <paths>` rejects profile paths, credentials and keys in generated reports before CI uploads them. Check Windows microphone privacy settings, real hotkey registration, native dialogs, clipboard, signing and installation separately on a test machine.

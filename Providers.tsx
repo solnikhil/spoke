@@ -54,6 +54,7 @@ export interface ProvidersState {
 }
 
 export interface ProviderSettingsProps {
+  voiceOnly?: boolean;
   refresh?: () => void;
   prefs: ProviderPrefs;
   applyPrefs: (patch: Partial<ProviderPrefs>) => void;
@@ -316,10 +317,10 @@ const HANDOFF_NOTICE =
 
 function boardAiNotice(engine: EngineId): string {
   if (engine === 'nexus') {
-    return 'Nexus Auto (Fireworks) receives final captions, recent turns, board content and the current summary. Recall questions can include up to two older excerpts linked to accepted items on this board. Partial captions are sent only when voice previews are on.';
+    return 'Nexus Auto (Fireworks) receives final captions, recent turns, board content and the current summary. Recall questions can include up to two older excerpts linked to accepted items on this board. Interim speech previews stay local.';
   }
   if (engine === 'gemini') {
-    return 'Gemini receives final captions, recent turns, board content and the current summary. Partial captions are sent to the board AI only when voice previews are on.';
+    return 'Gemini receives final captions, recent turns, board content and the current summary. Interim speech previews stay local.';
   }
   return 'Board edits use local rules. Your voice provider is a separate choice.';
 }
@@ -429,7 +430,7 @@ const ENGINE_META: readonly EngineMeta[] = [
   {
     id: 'nexus',
     name: 'Nexus Auto',
-    desc: 'Fireworks chooses the model. It receives partial captions, turns and board context.',
+    desc: 'Fireworks chooses the model. It receives final captions, turns and board context.',
     icon: Sparkles,
     tag: 'Auto-routed',
     status: 'Not configured',
@@ -439,7 +440,7 @@ const ENGINE_META: readonly EngineMeta[] = [
   {
     id: 'gemini',
     name: 'Gemini',
-    desc: 'Google receives partial captions, turns and board context to draw and summarize.',
+    desc: 'Google receives final captions, turns and board context to draw and summarize.',
     icon: Gem,
     status: 'Not configured',
     setup: './setup-provider.ps1 -Provider gemini',
@@ -577,7 +578,7 @@ function SetupStrip({ command, label }: { command: string; label: string }) {
   );
 }
 
-export function ProviderSettings({ prefs, applyPrefs, available, ready, refresh }: ProviderSettingsProps) {
+export function ProviderSettings({ prefs, applyPrefs, available, ready, refresh, voiceOnly }: ProviderSettingsProps) {
   const baseId = useId();
   const voiceHeadingId = `${baseId}-voice`;
   const deviceGroupId = `${baseId}-device`;
@@ -791,7 +792,7 @@ export function ProviderSettings({ prefs, applyPrefs, available, ready, refresh 
         </div>
       </section>
 
-      <section className="ps-section" aria-labelledby={engineHeadingId}>
+      {!voiceOnly && <section className="ps-section" aria-labelledby={engineHeadingId}>
         <div className="ps-head">
           <h3 className="ps-eyebrow" id={engineHeadingId}>
             <Sparkles size={13} strokeWidth={2.4} aria-hidden="true" />
@@ -821,7 +822,7 @@ export function ProviderSettings({ prefs, applyPrefs, available, ready, refresh 
             </span>
           </label>
         )}
-      </section>
+      </section>}
 
       <section className="ps-section ps-section-last" aria-labelledby={privacyHeadingId}>
         <div className="ps-privacy">

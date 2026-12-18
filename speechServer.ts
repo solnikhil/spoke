@@ -38,14 +38,14 @@ type GeminiModel = 'gemini-stt' | 'gemini-live';
 type LocalModel = 'moonshine' | 'whisper' | 'parakeet';
 type SpeechModel = DeepgramModel | GeminiModel | LocalModel;
 type RemoteModel = DeepgramModel | GeminiModel;
-type Verdict = { ok: true; model: SpeechModel } | { ok: false; status: number; text: string };
+type Verdict = { ok: true; model: SpeechModel; refine: boolean } | { ok: false; status: number; text: string };
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
 export interface SpeechPluginOptions {
   key?: (provider: 'deepgram' | 'gemini') => Promise<string | undefined>;
   upstreamUrl?: (model: RemoteModel, key: string, config: GeminiModelConfig) => string;
   local?: {
-    handleLocal: (client: WebSocket, model: LocalModel) => void;
+    handleLocal: (client: WebSocket, model: LocalModel, refine?: boolean) => void;
     localAvailability: () => Promise<Record<string, boolean>>;
   };
   gemini?: Partial<GeminiModelConfig>;
@@ -55,7 +55,7 @@ interface ResolvedOptions {
   key: (provider: 'deepgram' | 'gemini') => Promise<string | undefined>;
   upstreamUrl: (model: RemoteModel, key: string, config: GeminiModelConfig) => string;
   local: {
-    handleLocal: (client: WebSocket, model: LocalModel) => void;
+    handleLocal: (client: WebSocket, model: LocalModel, refine?: boolean) => void;
     localAvailability: () => Promise<Record<string, boolean>>;
   };
   gemini: Partial<GeminiModelConfig>;
@@ -126,7 +126,7 @@ function verifyUpgrade(req: IncomingMessage, url: URL): Verdict {
   const protocols = typeof offered === 'string' ? offered.split(',').map((value) => value.trim()) : [];
   if (!protocols.includes(PROTOCOL)) return { ok: false, status: 400, text: 'Bad Request' };
   const model = parseModel(url);
-  return model ? { ok: true, model } : { ok: false, status: 400, text: 'Bad Request' };
+  return model ? { ok: true, model, refine: url.searchParams.get('refine') === '1' } : { ok: false, status: 400, text: 'Bad Request' };
 }
 
 function allowLocalRequest(req: IncomingMessage): boolean {
@@ -557,9 +557,10 @@ export function speechPlugin(options: SpeechPluginOptions = {}): Plugin {
       }
       if (isLocalModel(verdict.model)) {
         const localModel = verdict.model;
+        const refine = verdict.refine && localModel === 'moonshine';
         try {
           wss.handleUpgrade(req, socket, head, (client) => {
-            try { opts.local.handleLocal(client, localModel); } catch { quiet(() => client.terminate()); }
+            try { opts.local.handleLocal(client, localModel, refine); } catch { quiet(() => client.terminate()); }
           });
         } catch {
           rejectUpgrade(socket, 400, 'Bad Request');

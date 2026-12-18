@@ -8,6 +8,7 @@ import {
   type GeminiLiveUpdate,
   type SpeechResultEventLike,
 } from './geminiVoice.ts';
+import { openMicrophone } from './microphone.ts';
 
 export type {
   SpeechAlternativeLike,
@@ -32,6 +33,29 @@ export const SPEECH_MODELS = [
 ] as const;
 
 export type DeepgramModel = (typeof SPEECH_MODELS)[number];
+
+const speechUrl = (model: DeepgramModel, refine: boolean) =>
+  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/__spoke/speech?model=${encodeURIComponent(model)}${model === 'moonshine' && refine ? '&refine=1' : ''}`;
+
+let standby: { socket: WebSocket; url: string; timer: ReturnType<typeof setTimeout> } | undefined;
+
+export function releaseStandby() {
+  if (!standby) return;
+  clearTimeout(standby.timer);
+  standby.socket.close();
+  standby = undefined;
+}
+
+export function prepareLocalVoice(model: DeepgramModel | 'browser', refine = false) {
+  if (model !== 'moonshine' && model !== 'whisper' && model !== 'parakeet') return;
+  const url = speechUrl(model, refine);
+  if (standby?.url === url && standby.socket.readyState < WebSocket.CLOSING) return;
+  releaseStandby();
+  try {
+    const socket = new WebSocket(url, SUBPROTOCOL);
+    standby = { socket, url, timer: setTimeout(releaseStandby, 12000) };
+  } catch {}
+}
 
 interface Slot { text: string; isFinal: boolean; turn: number | null }
 
@@ -167,13 +191,19 @@ export class DeepgramRecognition {
   onerror: ((event: { error: string; message?: string }) => void) | null = null;
   onend: (() => void) | null = null;
   getContext?: () => string;
+  onLevel?: (level: number) => void;
   readonly model: DeepgramModel;
   private current: Session | null = null;
   private readonly transcript = new DeepgramTranscript();
 
-  constructor(model: DeepgramModel = 'flux') {
+  readonly microphone: string;
+  readonly refine: boolean;
+
+  constructor(model: DeepgramModel = 'flux', microphone = '', refine = false) {
     if (!(SPEECH_MODELS as readonly string[]).includes(model)) throw new RangeError('Unsupported speech model.');
     this.model = model;
+    this.microphone = microphone;
+    this.refine = model === 'moonshine' && refine;
   }
 
   syncContext(): void {
@@ -220,6 +250,26 @@ export class DeepgramRecognition {
     }
     if (session.state !== 'running') return;
     session.state = 'stopping';
+    const port = session.node?.port;
+    if (port?.postMessage) {
+      const stream = session.stream;
+      session.stream = null;
+      if (stream) for (const track of stream.getTracks()) quiet(() => track.stop());
+      session.stopTimer = setTimeout(() => this.closeStream(session), 150);
+      try {
+        port.postMessage('flush');
+        return;
+      } catch {
+        this.closeStream(session);
+        return;
+      }
+    }
+    this.closeStream(session);
+  }
+
+  private closeStream(session: Session): void {
+    if (this.current !== session || session.state !== 'stopping') return;
+    if (session.stopTimer !== null) clearTimeout(session.stopTimer);
     this.releaseCapture(session);
     const ws = session.ws;
     let sent = false;
@@ -230,17 +280,12 @@ export class DeepgramRecognition {
       this.finish(session, null);
       return;
     }
-    session.stopTimer = setTimeout(() => { session.stopTimer = null; this.finish(session, null); }, STOP_GRACE_MS);
+    session.stopTimer = setTimeout(() => { session.stopTimer = null; this.finish(session, null); }, this.refine ? 12000 : STOP_GRACE_MS);
   }
 
   abort(): void {
     const session = this.current;
     if (session) this.finish(session, null);
-  }
-
-  private socketUrl(): string {
-    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${scheme}//${location.host}/__spoke/speech?model=${encodeURIComponent(this.model)}`;
   }
 
   private sendContext(session: Session): void {
@@ -278,11 +323,18 @@ export class DeepgramRecognition {
   private connect(session: Session): Promise<WebSocket> {
     return new Promise((resolve, reject) => {
       let ws: WebSocket;
-      try { ws = new WebSocket(this.socketUrl(), SUBPROTOCOL); } catch { reject(new RecognitionFailure('network', 'connection failed')); return; }
+      const url = speechUrl(this.model, this.refine);
+      if (standby?.url === url && standby.socket.readyState < WebSocket.CLOSING) {
+        ws = standby.socket;
+        clearTimeout(standby.timer);
+        standby = undefined;
+      } else {
+        try { ws = new WebSocket(url, SUBPROTOCOL); } catch { reject(new RecognitionFailure('network', 'connection failed')); return; }
+      }
       session.ws = ws;
       ws.binaryType = 'arraybuffer';
       let opened = false;
-      ws.onopen = () => {
+      const connected = () => {
         if (this.current !== session || session.state !== 'starting') {
           quiet(() => ws.close(1000));
           reject(new RecognitionFailure('aborted', 'stopped'));
@@ -297,6 +349,8 @@ export class DeepgramRecognition {
         }
         resolve(ws);
       };
+      ws.onopen = connected;
+      if (ws.readyState === WebSocket.OPEN) connected();
       ws.onerror = () => {
         const failure = new RecognitionFailure('network', 'connection failed');
         if (opened) this.finish(session, failure);
@@ -321,7 +375,7 @@ export class DeepgramRecognition {
     if (!devices || typeof devices.getUserMedia !== 'function') throw new RecognitionFailure('audio-capture', 'microphone unavailable');
     let stream: MediaStream;
     try {
-      stream = await devices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      stream = await openMicrophone(this.microphone);
     } catch (error) {
       throw new RecognitionFailure(mediaErrorCode(error), 'microphone failed');
     }
@@ -330,6 +384,9 @@ export class DeepgramRecognition {
       throw new RecognitionFailure('aborted', 'stopped');
     }
     session.stream = stream;
+    for (const track of stream.getTracks()) {
+      track.onended = () => this.finish(session, new RecognitionFailure('audio-capture', 'microphone disconnected'));
+    }
     return stream;
   }
 
@@ -356,8 +413,15 @@ export class DeepgramRecognition {
       session.node = node;
       session.sink = sink;
       node.port.onmessage = (event: MessageEvent) => {
-        if (this.current !== session || session.state !== 'running') return;
+        if (this.current !== session || session.node !== node) return;
         const frame = event.data;
+        if (session.state === 'stopping' && frame === 'flushed') return this.closeStream(session);
+        if (session.state !== 'running' && session.state !== 'stopping') return;
+        if (this.onLevel && frame instanceof ArrayBuffer && frame.byteLength >= 2) {
+          const samples = new Int16Array(frame);
+          const rms = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+          this.onLevel(Math.min(1, Math.sqrt(rms / 6000)));
+        }
         if (!(frame instanceof ArrayBuffer) || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_SOCKET_BUFFER) return;
         try { ws.send(frame); } catch { this.finish(session, new RecognitionFailure('network', 'connection failed')); }
       };

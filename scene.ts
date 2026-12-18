@@ -1,5 +1,8 @@
-import type { Board, Edge, Item, Port } from './model.ts'
+import type { Board, Item } from './model.ts'
 import { drawItem } from './art.ts'
+import { routeEdge, routeExtent, routeLabel, type Route } from './routing.ts'
+
+export { routeEdge, portPoint } from './routing.ts'
 import { loadImage } from './boardImages.ts'
 import { APRICOT, INK, MUTED, TENTATIVE, ULTRAMARINE, ellipsize, mixHex, rrPath, uiFont, withAlpha } from './visual.ts'
 
@@ -64,32 +67,33 @@ function overlaps(view: Rect, x0: number, y0: number, x1: number, y1: number): b
   return x1 >= view.x0 && x0 <= view.x1 && y1 >= view.y0 && y0 <= view.y1
 }
 
-export function portPoint(item: Item, port: Port, gap = 0) {
-  const dx = Number(port === 'right') - Number(port === 'left')
-  const dy = Number(port === 'bottom') - Number(port === 'top')
-  return { x: item.x + item.w/2 + dx*(item.w/2 + gap), y: item.y + item.h/2 + dy*(item.h/2 + gap), dx, dy }
+export function traceRoute(c: CanvasRenderingContext2D, r: Route): void {
+  const pts = r.pts
+  if (!pts || pts.length < 2) {
+    c.beginPath()
+    c.moveTo(r.sx, r.sy)
+    c.bezierCurveTo(r.cx, r.cy, r.tx, r.ty, r.ex, r.ey)
+    return
+  }
+  c.beginPath()
+  c.moveTo(pts[0].x, pts[0].y)
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i - 1]!
+    const v = pts[i]!
+    const n = pts[i + 1]!
+    const rad = Math.min(8, Math.hypot(v.x - p.x, v.y - p.y) / 2, Math.hypot(n.x - v.x, n.y - v.y) / 2)
+    if (rad < .5) {
+      c.lineTo(v.x, v.y)
+      continue
+    }
+    c.arcTo(v.x, v.y, n.x, n.y, rad)
+  }
+  c.lineTo(pts[pts.length - 1]!.x, pts[pts.length - 1]!.y)
 }
 
-export function routeEdge(a: Item, b: Item, edge: Pick<Edge, 'startPort' | 'endPort'> = {}) {
-  const ax = a.x + a.w / 2, ay = a.y + a.h / 2
-  const bx = b.x + b.w / 2, by = b.y + b.h / 2
-  const dx = bx - ax, dy = by - ay
-  const horizontal = Math.abs(dx) - (a.w + b.w) / 2 >= Math.abs(dy) - (a.h + b.h) / 2
-  if (edge.startPort || edge.endPort) {
-    const start = portPoint(a, edge.startPort ?? (horizontal ? dx > 0 ? 'right' : 'left' : dy > 0 ? 'bottom' : 'top'), 3)
-    const end = portPoint(b, edge.endPort ?? (horizontal ? dx > 0 ? 'left' : 'right' : dy > 0 ? 'top' : 'bottom'), 5)
-    const length = Math.min(180, Math.hypot(start.x - end.x, start.y - end.y) * .44)
-    return { sx: start.x, sy: start.y, ex: end.x, ey: end.y,
-      cx: start.x + start.dx * length, cy: start.y + start.dy * length,
-      tx: end.x + end.dx * length, ty: end.y + end.dy * length }
-  }
-  const x = horizontal ? Math.sign(dx) : 0
-  const y = horizontal ? 0 : Math.sign(dy)
-  const sx = ax + x * (a.w / 2 + 3), sy = ay + y * (a.h / 2 + 3)
-  const ex = bx - x * (b.w / 2 + 5), ey = by - y * (b.h / 2 + 5)
-  const mx = (sx + ex) / 2, my = (sy + ey) / 2
-  return { sx, sy, ex, ey, cx: horizontal ? mx : sx, cy: horizontal ? sy : my,
-    tx: horizontal ? mx : ex, ty: horizontal ? ey : my }
+function routeTail(r: Route): { x: number, y: number } {
+  if (r.pts && r.pts.length >= 2) return r.pts[r.pts.length - 2]!
+  return { x: r.tx, y: r.ty }
 }
 
 export function arrowHead(c: CanvasRenderingContext2D, ex: number, ey: number, cx: number, cy: number): void {
@@ -178,6 +182,30 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
   const m = c.getTransform()
   const px = Math.abs(Math.hypot(m.a, m.b)) || 1
   const lod = !full && !ghost && board.items.length > LOD_MIN_ITEMS && px < LOD_MAX_PX
+  if (!ghost && !full) {
+    const frames = new Map<string, { name: string, items: Item[], level: number }>()
+    for (const item of board.items) {
+      item.frames?.forEach(({ id, name }, level) => {
+        if (!frames.has(id)) frames.set(id, { name, items: [], level })
+        frames.get(id)!.items.push(item)
+      })
+    }
+    if (frames.size) {
+      c.save()
+      c.lineWidth = 1 / px
+      c.strokeStyle = '#bdc8d9'
+      c.fillStyle = '#455875'
+      c.font = '600 12px "DM Sans", sans-serif'
+      for (const frame of frames.values()) {
+        const rect = bounds(frame.items)
+        const pad = 16 + frame.level * 14
+        const top = rect.y - 48 - frame.level * 32
+        c.strokeRect(rect.x - pad, top, rect.w + 2 * pad, rect.y + rect.h + pad - top)
+        if (!lod) c.fillText(frame.name, rect.x - pad + 8, top + 17, rect.w + 2 * pad - 16)
+      }
+      c.restore()
+    }
+  }
   if (!ghost && !lod && px >= 0.45 && px <= 4) groupHeadings(c, board, px, full ? 10.5 * px : 10.5)
   const byId = new Map<string, Item>()
   for (const n of (resolve ?? board).items) byId.set(n.id, n)
@@ -198,21 +226,22 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
     const a = byId.get(e.from), b = byId.get(e.to)
     if (!a || !b || a === b) continue
     if (fading?.size) c.globalAlpha = fading.has(e.id) || fading.has(e.from) || fading.has(e.to) ? .25 : 1
-    const { sx, sy, cx, cy, tx, ty, ex, ey } = routeEdge(a, b, e)
+    const route = routeEdge(a, b, e, board.items)
+    const ext = routeExtent(route)
     if (view && !overlaps(
       view,
-      Math.min(sx, ex, cx, tx) - ARROW_BUFFER,
-      Math.min(sy, ey, cy, ty) - ARROW_BUFFER,
-      Math.max(sx, ex, cx, tx) + ARROW_BUFFER,
-      Math.max(sy, ey, cy, ty) + ARROW_BUFFER,
+      ext.x0 - ARROW_BUFFER,
+      ext.y0 - ARROW_BUFFER,
+      ext.x1 + ARROW_BUFFER,
+      ext.y1 + ARROW_BUFFER,
     )) continue
-    c.beginPath()
-    c.moveTo(sx, sy)
-    c.bezierCurveTo(cx, cy, tx, ty, ex, ey)
+    traceRoute(c, route)
     c.stroke()
-    arrowHead(c, ex, ey, tx, ty)
+    const tail = routeTail(route)
+    arrowHead(c, route.ex, route.ey, tail.x, tail.y)
     if (!ghost && !lod && e.label && px >= 0.5) {
-      edgeLabel(c, e.label, (sx + ex + 3*(cx+tx)) / 8, (sy + ey + 3*(cy+ty)) / 8, px, full ? 12 * px : 12)
+      const mid = routeLabel(route)
+      edgeLabel(c, e.label, mid.x, mid.y, px, full ? 12 * px : 12)
     }
   }
   c.restore()
@@ -324,10 +353,10 @@ export async function exportPNG(board: Board): Promise<Blob> {
     if (!edge.startPort && !edge.endPort) continue
     const from = byId.get(edge.from), to = byId.get(edge.to)
     if (!from || !to) continue
-    const { cx, cy, tx, ty } = routeEdge(from, to, edge)
-    const x = Math.min(b.x, cx, tx), y = Math.min(b.y, cy, ty)
-    b.w = Math.max(b.x + b.w, cx, tx) - x
-    b.h = Math.max(b.y + b.h, cy, ty) - y
+    const ext = routeExtent(routeEdge(from, to, edge, board.items))
+    const x = Math.min(b.x, ext.x0), y = Math.min(b.y, ext.y0)
+    b.w = Math.max(b.x + b.w, ext.x1) - x
+    b.h = Math.max(b.y + b.h, ext.y1) - y
     b.x = x
     b.y = y
   }

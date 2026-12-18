@@ -23,6 +23,10 @@ async function store(id: string, value?: Blob): Promise<Blob> {
   }
 }
 
+export function readImage(id: string) {
+  return store(id);
+}
+
 export function loadImage(id: string) {
   if (decoded.has(id)) return Promise.resolve();
   const cached = pending.get(id);

@@ -1,0 +1,34 @@
+{
+  "appId": "app.spoke.canvas",
+  "productName": "Spoke",
+  "directories": {
+    "app": "desktop/dist/app",
+    "output": "desktop/dist/build"
+  },
+  "files": ["main.cjs", "preload.cjs", "diagnostics.cjs"],
+  "extraResources": [
+    { "from": "desktop/dist/runtime", "to": "runtime", "filter": ["**/*"] },
+    { "from": "node_modules/@primno/dpapi", "to": "runtime/node_modules/@primno/dpapi", "filter": ["package.json", "dist/**/*", "prebuilds/win32-x64/*", "LICENSE*"] },
+    { "from": "node_modules/node-gyp-build", "to": "runtime/node_modules/node-gyp-build", "filter": ["*.js", "package.json", "LICENSE*"] }
+  ],
+  "asar": true,
+  "npmRebuild": false,
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true
+  },
+  "win": {
+    "icon": "desktop/spoke.ico",
+    "target": "nsis",
+    "verifyUpdateCodeSignature": true
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowElevation": false
+  },
+  "publish": null
+}

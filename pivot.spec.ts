@@ -8,6 +8,9 @@ import {
 
 const BASE_URL = 'http://localhost:5184';
 const STORAGE_KEY = 'spoke.workspace.v1';
+const progressId = `h_${'ab'.repeat(16)}`;
+const progressPath = `/__spoke/handoffs/${progressId}/progress`;
+const evidencePath = `/__spoke/handoffs/${progressId}/evidence`;
 const PREFS_KEY = 'spoke.providers.v2';
 const AI_MODEL = 'nexus-auto-test';
 const DELIVERY_TURN = "I want to build a food delivery app that brings restaurant meals to people's doors";
@@ -21,6 +24,8 @@ const SPOKE_BASE = [
   '/__spoke/studio',
   '/__spoke/brief',
   '/__spoke/handoffs',
+  progressPath,
+  evidencePath,
   '/__spoke/direct',
 ];
 
@@ -435,6 +440,18 @@ async function installHandoffRoutes(page: Page): Promise<{
   });
   await page.route(/\/__spoke\/handoffs(?:\?|\/|$)/, async (route) => {
     const method = route.request().method();
+    if (new URL(route.request().url()).pathname === evidencePath) {
+      expect(method).toBe('GET');
+      expect(publishCalls).toHaveLength(1);
+      await fulfillJson(route, 200, { ok: true, id: progressId, scope: publishCalls[0].itemIds, evidence: [], verifications: [] });
+      return;
+    }
+    if (new URL(route.request().url()).pathname === progressPath) {
+      expect(method).toBe('GET');
+      expect(publishCalls).toHaveLength(1);
+      await fulfillJson(route, 200, { ok: true, id: progressId, progress: [] });
+      return;
+    }
     if (method === 'GET') {
       serviceCalls.push('GET');
       await fulfillJson(route, 200, {
@@ -478,7 +495,7 @@ async function installHandoffRoutes(page: Page): Promise<{
       await fulfillJson(route, 201, {
         ok: true,
         handoff: {
-          id: `h_${'ab'.repeat(16)}`,
+          id: progressId,
           title: payload.title,
           intent: payload.intent,
           destination: payload.destination,
@@ -609,7 +626,7 @@ test('a typed correction to local restaurant discovery retires the delivery goal
 
   await page.goto('/');
   await expect(page).toHaveTitle('Untitled board · Spoke', { timeout: 15000 });
-  await expect(page.locator('.provider-btn')).toHaveText('Nexus Auto');
+  await expect(page.locator('.mic-btn')).toBeEnabled();
 
   await typeThought(page, DELIVERY_TURN);
   await waitForActiveBoard(
@@ -881,5 +898,7 @@ test('a typed correction to local restaurant discovery retires the delivery goal
     '/__spoke/providers',
   ]);
   expect(traffic.spoke.filter((entry) => entry === 'POST /__spoke/brief')).toHaveLength(composerCalls);
+  expect(traffic.spoke.filter(entry => entry === `GET ${progressPath}`)).toHaveLength(1);
+  expect(traffic.spoke.filter(entry => entry === `GET ${evidencePath}`)).toHaveLength(1);
   expectNoLeaks(traffic);
 });

@@ -209,9 +209,18 @@ test.describe('handoff · local engine', () => {
     expect(payload.intent).toBe(PLAN_INTENT);
     expect(payload.destination).toBe('t3');
     expect(payload.image.base64.length).toBeGreaterThan(100);
-
-    await dialog.getByRole('button', { name: 'Close handoff review' }).click();
+    await page.route('**/__spoke/handoffs/*/progress', route => route.fulfill({ json: {
+      ok: true, id: `h_${'ab'.repeat(16)}`, progress: [{
+        status: 'blocked', message: 'Need the station list', createdAt: new Date().toISOString(), itemIds: [payload.itemIds[0]],
+      }],
+    } }));
+    await dialog.locator('.agent-updates summary').click();
+    await expect(dialog.locator('.agent-updates')).toContainText('Need the station list');
+    await dialog.getByRole('button', { name: /Find on board:/ }).click();
     await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'Transcript, outline and history' }).click();
+    await page.getByRole('tab', { name: /^Outline/ }).click();
+    await expect(page.locator('.outline-list')).toContainText('Agent: Blocked');
     expect(rig.external).toEqual([]);
   });
 

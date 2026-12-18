@@ -1,7 +1,10 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as RMouseEvent, PointerEvent as RPointerEvent, RefObject } from "react";
 import { placeHelperBar, watchHelperBar } from "./helperBar.ts";
-import { arrowHead, bounds, paint, paintGhost, portPoint, routeEdge } from "./scene.ts";
+import { arrowHead, bounds, paint, paintGhost, portPoint, routeEdge, traceRoute } from "./scene.ts";
+import { routeHit } from "./routing.ts";
+import { snapMove, type Guide, type Spacing } from "./snapping.ts";
+import { edgePan, minimapCam, minimapHit, minimapLayout, minimapPoint, mixCam, type Cam as CamState, type Minimap } from "./camera.ts";
 import type { EditorPrefs } from "./EditorSettings.tsx";
 import { drawItem, inkPath, labelLayout } from "./art.ts";
 import { INK, titleBox, titleHeight } from "./visual.ts";
@@ -52,7 +55,8 @@ type Drag =
   | { t: "move"; wx: number; wy: number; pos: Record<string, Pt> }
   | { t: "resize"; id: string; h: string; it: Item }
   | { t: "marquee"; sx: number; sy: number; ex: number; ey: number; base: string[]; key: string }
-  | { t: "arrow"; from: string; wx: number; wy: number; tx: number; ty: number; target: string | null; startPort?: Port; endPort?: Port; reconnect?: string; reverse?: boolean };
+  | { t: "arrow"; from: string; wx: number; wy: number; tx: number; ty: number; target: string | null; startPort?: Port; endPort?: Port; reconnect?: string; reverse?: boolean }
+  | { t: "minimap" };
 
 const ports: Port[] = ["top", "right", "bottom", "left"];
 const connectable = (item: Item) => !["ink", "arrow", "text"].includes(item.kind);
@@ -80,6 +84,7 @@ const SPRING_ZETA = 16 / (2 * Math.sqrt(170));
 const SPRING_WD = SPRING_W0 * Math.sqrt(1 - SPRING_ZETA * SPRING_ZETA);
 const springAt = (t: number) =>
   1 - Math.exp(-SPRING_ZETA * SPRING_W0 * t) * (Math.cos(SPRING_WD * t) + ((SPRING_ZETA * SPRING_W0) / SPRING_WD) * Math.sin(SPRING_WD * t));
+const FLY_END = springAt(0.3);
 const edgeCurve = (b: Board) => {
   const byId = new Map<string, Item>();
   for (const n of b.items) byId.set(n.id, n);
@@ -88,7 +93,7 @@ const edgeCurve = (b: Board) => {
     const a = byId.get(e.from);
     const z = byId.get(e.to);
     if (!a || !z || a === z) continue;
-    out.push({ id: e.id, ...routeEdge(a, z, e) });
+    out.push({ id: e.id, ...routeEdge(a, z, e, b.items) });
   }
   return out;
 };
@@ -223,6 +228,10 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
   const zoomTarget = useRef(1);
   const seenRef = useRef<Set<string> | null>(null);
   const imeRef = useRef(0);
+  const guidesRef = useRef<{ guides: Guide[]; spacings: Spacing[] }>({ guides: [], spacings: [] });
+  const minimapRef = useRef<Minimap | null>(null);
+  const panRef = useRef({ raf: 0, ptr: null as Pt | null, time: 0 });
+  const camAnim = useRef(0);
   const [editor, setEditor] = useState<Editor | null>(null);
   const reduced = !settings.motion || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -349,12 +358,8 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       for (const c of edgeCurve(b)) {
         if (!selEdges.includes(c.id)) continue;
         const p = S(c.sx, c.sy);
-        const q = S(c.cx, c.cy);
-        const t = S(c.tx, c.ty);
         const z = S(c.ex, c.ey);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.bezierCurveTo(q.x, q.y, t.x, t.y, z.x, z.y);
+        traceRoute(ctx, { ...c, pts: c.pts?.map((pt) => S(pt.x, pt.y)) });
         ctx.stroke();
         if (sel.length === 1) {
           ctx.fillStyle = "#fff";
@@ -414,14 +419,13 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       ctx.beginPath();
       const source = b.items.find(item => item.id === dg.from);
       if (source && ti) {
-        const curve = routeEdge(source, ti, dg);
+        const curve = routeEdge(source, ti, dg, b.items);
         const start = S(curve.sx, curve.sy), end = S(curve.ex, curve.ey);
-        const a = S(curve.cx, curve.cy), z = S(curve.tx, curve.ty);
-        ctx.moveTo(start.x, start.y);
-        ctx.bezierCurveTo(a.x, a.y, z.x, z.y, end.x, end.y);
+        traceRoute(ctx, { ...curve, pts: curve.pts?.map((pt) => S(pt.x, pt.y)) });
         ctx.stroke();
-        if (dg.reverse) arrowHead(ctx, start.x, start.y, a.x, a.y);
-        else arrowHead(ctx, end.x, end.y, z.x, z.y);
+        const tail = curve.pts && curve.pts.length >= 2 ? S(curve.pts[curve.pts.length - 2].x, curve.pts[curve.pts.length - 2].y) : S(curve.tx, curve.ty);
+        if (dg.reverse) arrowHead(ctx, start.x, start.y, tail.x, tail.y);
+        else arrowHead(ctx, end.x, end.y, tail.x, tail.y);
       } else {
         const start = source && endpoint(source, { x: dg.tx, y: dg.ty }, dg.startPort);
         const end = ti && endpoint(ti, { x: dg.wx, y: dg.wy }, dg.endPort);
@@ -462,6 +466,102 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       }
       ctx.restore();
     }
+    const snapMarks = guidesRef.current;
+    if (snapMarks.guides.length || snapMarks.spacings.length) {
+      ctx.save();
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      for (const g of snapMarks.guides) {
+        ctx.beginPath();
+        if (g.axis === "x") {
+          const x = Math.round(S(g.at, 0).x) + .5;
+          ctx.moveTo(x, S(0, g.from).y - 8);
+          ctx.lineTo(x, S(0, g.to).y + 8);
+        } else {
+          const y = Math.round(S(0, g.at).y) + .5;
+          ctx.moveTo(S(g.from, 0).x - 8, y);
+          ctx.lineTo(S(g.to, 0).x + 8, y);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.5;
+      for (const s of snapMarks.spacings) {
+        ctx.beginPath();
+        if (s.axis === "x") {
+          const y = Math.round(S(0, s.at).y) + .5;
+          const x0 = S(s.from, 0).x, x1 = S(s.to, 0).x;
+          ctx.moveTo(x0, y - 4);
+          ctx.lineTo(x0, y + 4);
+          ctx.moveTo(x1, y - 4);
+          ctx.lineTo(x1, y + 4);
+          ctx.moveTo(x0, y);
+          ctx.lineTo(x1, y);
+        } else {
+          const x = Math.round(S(s.at, 0).x) + .5;
+          const y0 = S(0, s.from).y, y1 = S(0, s.to).y;
+          ctx.moveTo(x - 4, y0);
+          ctx.lineTo(x + 4, y0);
+          ctx.moveTo(x - 4, y1);
+          ctx.lineTo(x + 4, y1);
+          ctx.moveTo(x, y0);
+          ctx.lineTo(x, y1);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const mm = minimapLayout({ w, h }, cam, bounds(b.items));
+    minimapRef.current = mm;
+    if (mm) {
+      const ox = mm.x + (mm.w - mm.world.w * mm.scale) / 2;
+      const oy = mm.y + (mm.h - mm.world.h * mm.scale) / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(mm.x + .5, mm.y + .5, mm.w - 1, mm.h - 1, 10);
+      ctx.fillStyle = "rgba(255,255,255,.93)";
+      ctx.fill();
+      ctx.strokeStyle = "#d5d9e0";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(mm.x + 1, mm.y + 1, mm.w - 2, mm.h - 2, 9);
+      ctx.clip();
+      const selectedSet = new Set(editing ? [] : selRef.current);
+      const mapItems = new Map<string, Item>();
+      for (const it of b.items) mapItems.set(it.id, it);
+      ctx.strokeStyle = "#d9dde4";
+      ctx.lineWidth = 1;
+      for (const e of b.edges) {
+        const from = mapItems.get(e.from);
+        const to = mapItems.get(e.to);
+        if (!from || !to) continue;
+        const p0 = minimapPoint(mm, from.x + from.w / 2, from.y + from.h / 2);
+        const p1 = minimapPoint(mm, to.x + to.w / 2, to.y + to.h / 2);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+      }
+      for (const it of b.items) {
+        const q = minimapPoint(mm, it.x, it.y);
+        const sw = Math.max(1.5, it.w * mm.scale);
+        const sh = Math.max(1.5, it.h * mm.scale);
+        ctx.fillStyle = selectedSet.has(it.id) ? ACCENT : it.kind === "ink" || it.kind === "arrow" ? "#c3c9d3" : "#a9b8ce";
+        ctx.fillRect(q.x, q.y, sw, sh);
+      }
+      const vx = ox + (cam.x - mm.world.x) * mm.scale;
+      const vy = oy + (cam.y - mm.world.y) * mm.scale;
+      const vw = (w / cam.k) * mm.scale;
+      const vh = (h / cam.k) * mm.scale;
+      ctx.fillStyle = "rgba(18,115,238,.08)";
+      ctx.fillRect(vx, vy, vw, vh);
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(vx + .75, vy + .75, Math.max(0, vw - 1.5), Math.max(0, vh - 1.5));
+      ctx.restore();
+    }
     if (animIds || trail.current.length || fading.current.length) rafRef.current = requestAnimationFrame(draw);
   }, []);
 
@@ -476,6 +576,35 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     const c = camRef.current;
     return { x: c.x + sx / c.k, y: c.y + sy / c.k };
   };
+
+  const flyTo = useCallback((target: CamState) => {
+    cancelAnimationFrame(camAnim.current);
+    camAnim.current = 0;
+    if (reduced) {
+      camRef.current = target;
+      zoomRef.current(target.k);
+      schedule();
+      return;
+    }
+    const from = { ...camRef.current };
+    const start = performance.now();
+    const step = () => {
+      const t = (performance.now() - start) / 300;
+      if (t >= 1) {
+        camAnim.current = 0;
+        camRef.current = target;
+        zoomRef.current(target.k);
+        schedule();
+        return;
+      }
+      const next = mixCam(from, target, springAt(t * 0.3) / FLY_END);
+      camRef.current = next;
+      zoomRef.current(next.k);
+      schedule();
+      camAnim.current = requestAnimationFrame(step);
+    };
+    camAnim.current = requestAnimationFrame(step);
+  }, [schedule, reduced]);
 
   const fit = useCallback((items = boardRef.current.items) => {
     const { w, h } = sizeRef.current;
@@ -498,6 +627,8 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
   }, [schedule]);
 
   const zoomAt = useCallback((sx: number, sy: number, f: number) => {
+    cancelAnimationFrame(camAnim.current);
+    camAnim.current = 0;
     const target = clampK((zoomFrame.current ? zoomTarget.current : camRef.current.k) * f);
     zoomTarget.current = target;
     cancelAnimationFrame(zoomFrame.current);
@@ -533,10 +664,8 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     const aw = Math.max(40, w - m.l - m.r);
     const ah = Math.max(40, h - m.t - m.b);
     const k = Math.max(0.5, Math.min(1.5, aw / (it.w * 3), ah / (it.h * 3)));
-    camRef.current = { x: it.x + it.w / 2 - (m.l + aw / 2) / k, y: it.y + it.h / 2 - (m.t + ah / 2) / k, k };
-    zoomRef.current(k);
-    schedule();
-  }, [fit, schedule]);
+    flyTo({ x: it.x + it.w / 2 - (m.l + aw / 2) / k, y: it.y + it.h / 2 - (m.t + ah / 2) / k, k });
+  }, [fit, flyTo]);
 
   const reveal = useCallback((items: Item[]) => {
     const { w, h } = sizeRef.current;
@@ -664,7 +793,11 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
   useEffect(() => () => {
     cancelAnimationFrame(rafRef.current);
     cancelAnimationFrame(zoomFrame.current);
+    cancelAnimationFrame(camAnim.current);
+    cancelAnimationFrame(panRef.current.raf);
     rafRef.current = 0;
+    camAnim.current = 0;
+    panRef.current.raf = 0;
   }, []);
   useEffect(() => {
     const cv = canvasRef.current;
@@ -673,6 +806,8 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       e.preventDefault();
       const r = cv.getBoundingClientRect();
       if (editorRef.current || dragRef.current) return;
+      cancelAnimationFrame(camAnim.current);
+      camAnim.current = 0;
       if (e.ctrlKey || e.metaKey || settingsRef.current.wheel === "zoom") {
         const delta = e.deltaY * (e.deltaMode ? 32 : 1);
         const speed = e.ctrlKey && Math.abs(delta) < 30 ? .007 : .00165;
@@ -717,6 +852,8 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       e.stopPropagation();
       dragRef.current = null;
       previewRef.current = null;
+      stopPan();
+      clearGuides();
       const cv = canvasRef.current;
       if (cv && ptrs.current.size === 0) cv.style.cursor = cursorFor(tool);
       schedule();
@@ -787,21 +924,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     const curves = edgeCurve(boardRef.current);
     for (let i = curves.length - 1; i >= 0; i--) {
       const c = curves[i]!;
-      let px = c.sx;
-      let py = c.sy;
-      for (let s = 1; s <= 12; s++) {
-        const t = s / 12;
-        const u = 1 - t;
-        const qx = u ** 3 * c.sx + 3 * u * u * t * c.cx + 3 * u * t * t * c.tx + t ** 3 * c.ex;
-        const qy = u ** 3 * c.sy + 3 * u * u * t * c.cy + 3 * u * t * t * c.ty + t ** 3 * c.ey;
-        const dx = qx - px;
-        const dy = qy - py;
-        const l2 = dx * dx + dy * dy;
-        const tt = l2 ? Math.max(0, Math.min(1, ((w.x - px) * dx + (w.y - py) * dy) / l2)) : 0;
-        if (Math.hypot(w.x - (px + tt * dx), w.y - (py + tt * dy)) <= tol) return c.id;
-        px = qx;
-        py = qy;
-      }
+      if (routeHit(c, w.x, w.y, tol)) return c.id;
     }
     return undefined;
   };
@@ -832,9 +955,97 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     schedule();
   };
 
+  const clearGuides = () => {
+    if (guidesRef.current.guides.length || guidesRef.current.spacings.length) {
+      guidesRef.current = { guides: [], spacings: [] };
+    }
+  };
+
+  const applyMove = (dg: Extract<Drag, { t: "move" }>, w: Pt) => {
+    const first = Object.values(dg.pos)[0];
+    if (!first) return;
+    const ids = new Set(Object.keys(dg.pos));
+    const all = boardRef.current.items;
+    const moving = all.filter((it) => ids.has(it.id));
+    const others = all.filter((it) => !ids.has(it.id) && it.kind !== "ink" && it.kind !== "arrow");
+    const rawDx = w.x - dg.wx;
+    const rawDy = w.y - dg.wy;
+    const result = snapMove(moving, others, rawDx, rawDy, camRef.current.k);
+    const alignX = result.guides.some((g) => g.axis === "x") || result.spacings.some((g) => g.axis === "x");
+    const alignY = result.guides.some((g) => g.axis === "y") || result.spacings.some((g) => g.axis === "y");
+    const dx = alignX || !settingsRef.current.snap ? result.dx : Math.round((first.x + rawDx) / GRID) * GRID - first.x;
+    const dy = alignY || !settingsRef.current.snap ? result.dy : Math.round((first.y + rawDy) / GRID) * GRID - first.y;
+    guidesRef.current = { guides: result.guides, spacings: result.spacings };
+    if (dx === 0 && dy === 0) {
+      previewRef.current = null;
+      schedule();
+      return;
+    }
+    const pv: Record<string, Patch> = {};
+    for (const id of Object.keys(dg.pos)) {
+      const o = dg.pos[id]!;
+      pv[id] = { x: o.x + dx, y: o.y + dy };
+    }
+    previewRef.current = pv;
+    schedule();
+  };
+
+  const applyResize = (dg: Extract<Drag, { t: "resize" }>, w: Pt) => {
+    const o = dg.it;
+    let x = o.x;
+    let y = o.y;
+    let r = o.x + o.w;
+    let bt = o.y + o.h;
+    if (dg.h.includes("w")) x = Math.min(snap(w.x), r - 12);
+    if (dg.h.includes("e")) r = Math.max(snap(w.x), x + 12);
+    if (dg.h.includes("n")) y = Math.min(snap(w.y), bt - 12);
+    if (dg.h.includes("s")) bt = Math.max(snap(w.y), y + 12);
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    const sized = grow(ctx, { ...o, w: r - x, h: bt - y });
+    const geo = { x, y: dg.h.includes("n") ? bt - sized.h : y, w: sized.w, h: sized.h };
+    if (geo.x === o.x && geo.y === o.y && geo.w === o.w && geo.h === o.h) return;
+    previewRef.current = { [dg.id]: geo };
+    schedule();
+  };
+
+  const stopPan = () => {
+    if (panRef.current.raf) cancelAnimationFrame(panRef.current.raf);
+    panRef.current.raf = 0;
+    panRef.current.ptr = null;
+  };
+
+  const panTick = () => {
+    panRef.current.raf = 0;
+    const dg = dragRef.current;
+    const ptr = panRef.current.ptr;
+    if (!dg || !ptr || (dg.t !== "move" && dg.t !== "resize")) return;
+    const now = performance.now();
+    const d = edgePan(camRef.current, sizeRef.current, ptr, now - panRef.current.time);
+    panRef.current.time = now;
+    if (!d) return;
+    camRef.current = { ...camRef.current, x: camRef.current.x + d.x, y: camRef.current.y + d.y };
+    const w = toWorld(ptr.x, ptr.y);
+    if (dg.t === "move") applyMove(dg, w);
+    else applyResize(dg, w);
+    schedule();
+    panRef.current.raf = requestAnimationFrame(panTick);
+  };
+
+  const feedPan = (p: Pt) => {
+    panRef.current.ptr = p;
+    if (panRef.current.raf) return;
+    if (!edgePan(camRef.current, sizeRef.current, p, 1)) return;
+    panRef.current.time = performance.now();
+    panRef.current.raf = requestAnimationFrame(panTick);
+  };
+
   const onPointerDown = (e: RPointerEvent<HTMLCanvasElement>) => {
     cancelAnimationFrame(zoomFrame.current);
     zoomFrame.current = 0;
+    cancelAnimationFrame(camAnim.current);
+    camAnim.current = 0;
+    stopPan();
     if (editorRef.current) commit();
     const cv = e.currentTarget;
     const p = local(e);
@@ -850,6 +1061,13 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       return;
     }
     if (ptrs.current.size > 2 || (e.button !== 0 && e.button !== 1)) return;
+    if (e.button === 0 && minimapHit(minimapRef.current, p)) {
+      const mm = minimapRef.current!;
+      dragRef.current = { t: "minimap" };
+      camRef.current = minimapCam(mm, sizeRef.current, p.x, p.y, camRef.current.k);
+      schedule();
+      return;
+    }
     if (e.button === 1 || tool === "hand" || spaceHeld.current) {
       dragRef.current = { t: "pan", sx: p.x, sy: p.y, cam: { ...camRef.current } };
       cv.style.cursor = "grabbing";
@@ -995,6 +1213,14 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     }
     const dg = dragRef.current;
     if (!dg) return;
+    if (dg.t === "minimap") {
+      const mm = minimapRef.current;
+      if (mm) {
+        camRef.current = minimapCam(mm, sizeRef.current, p.x, p.y, camRef.current.k);
+        schedule();
+      }
+      return;
+    }
     const w = toWorld(p.x, p.y);
     if (dg.t === "erase") {
       const dx = w.x - dg.last.x, dy = w.y - dg.last.y;
@@ -1031,36 +1257,11 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       } } };
       schedule();
     } else if (dg.t === "move") {
-      const first = Object.values(dg.pos)[0];
-      const dx = snap(first.x + w.x - dg.wx) - first.x;
-      const dy = snap(first.y + w.y - dg.wy) - first.y;
-      if (dx === 0 && dy === 0) {
-        previewRef.current = null;
-        schedule();
-        return;
-      }
-      const pv: Record<string, Patch> = {};
-      for (const id of Object.keys(dg.pos)) {
-        const o = dg.pos[id]!;
-        pv[id] = { x: o.x + dx, y: o.y + dy };
-      }
-      previewRef.current = pv;
-      schedule();
+      applyMove(dg, w);
+      feedPan(p);
     } else if (dg.t === "resize") {
-      const o = dg.it;
-      let x = o.x;
-      let y = o.y;
-      let r = o.x + o.w;
-      let bt = o.y + o.h;
-      if (dg.h.includes("w")) x = Math.min(snap(w.x), r - 12);
-      if (dg.h.includes("e")) r = Math.max(snap(w.x), x + 12);
-      if (dg.h.includes("n")) y = Math.min(snap(w.y), bt - 12);
-      if (dg.h.includes("s")) bt = Math.max(snap(w.y), y + 12);
-      const sized = grow(e.currentTarget.getContext("2d")!, { ...o, w: r - x, h: bt - y });
-      const geo = { x, y: dg.h.includes("n") ? bt - sized.h : y, w: sized.w, h: sized.h };
-      if (geo.x === o.x && geo.y === o.y && geo.w === o.w && geo.h === o.h) return;
-      previewRef.current = { [dg.id]: geo };
-      schedule();
+      applyResize(dg, w);
+      feedPan(p);
     } else if (dg.t === "marquee") {
       dg.ex = p.x;
       dg.ey = p.y;
@@ -1090,6 +1291,8 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     if (ptrs.current.size < 2) pinchRef.current = null;
     if (ptrs.current.size === 0) e.currentTarget.style.cursor = spaceHeld.current ? "grab" : cursorFor(tool);
+    stopPan();
+    clearGuides();
     const dg = dragRef.current;
     const pv = previewRef.current;
     previewRef.current = null;

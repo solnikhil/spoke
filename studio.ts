@@ -7,9 +7,10 @@ import {
   parsePatches,
 } from "./inference.ts";
 import type { Patch } from "./inference.ts";
-import { scope } from "./model.ts";
+import { isNegated, restatementRelation, scope } from "./model.ts";
 import type { Board, Edge, Item } from "./model.ts";
 import { readStudioStream } from "./studioStream.ts";
+import type { ThinkingMode } from "./thinkingModes.ts";
 
 export type Engine = "nexus" | "gemini";
 
@@ -62,6 +63,7 @@ export type StudioPlan = {
 };
 
 export type StudioRequest = {
+  mode?: ThinkingMode;
   board: Board;
   selected: string[];
   text: string;
@@ -113,6 +115,8 @@ export const MAX_BRIEF_INTENT_CHARS = 600;
 export const MAX_LAYOUT = 32;
 export const MAX_INSIGHT_ITEMS = 8;
 export const LOW_CONFIDENCE = 0.4;
+export const LOW_CONFIDENCE_CLARIFICATION =
+  "Spoke was not confident it understood the last request, so the board was left unchanged. What exactly should change?";
 export const RESPONSE_SCHEMA_NAME = "spoke_studio_plan";
 
 const MAX_BOARD_ITEMS = 800;
@@ -313,7 +317,9 @@ export function parseStudioRequest(value: unknown): StudioRequest {
     }
     const engine = parseEngine(value.engine);
     if (value.preview !== undefined && typeof value.preview !== "boolean") throw new Error("bad");
-    return { board, selected, text, context, engine, preview: value.preview === true };
+    const mode = value.mode;
+    if (mode !== undefined && mode !== "listen" && mode !== "brainstorm" && mode !== "challenge" && mode !== "architect" && mode !== "design") throw new Error("bad");
+    return { board, selected, text, context, engine, preview: value.preview === true, ...(mode && { mode }) };
   } catch {
     throw new Error("invalid_request");
   }
@@ -526,6 +532,119 @@ function applyLayout(
   }
 }
 
+function mapRef(value: string | undefined, aliases: ReadonlyMap<string, string>): string | undefined {
+  if (value === undefined) return undefined;
+  return aliases.get(value) ?? value;
+}
+
+function rewritePatchRefs(patch: Patch, aliases: ReadonlyMap<string, string>): Patch {
+  if (!aliases.size) return patch;
+  switch (patch.op) {
+    case "add": {
+      const after = mapRef(patch.after, aliases);
+      return after === patch.after ? patch : { ...patch, after };
+    }
+    case "edit":
+    case "defer":
+    case "reject":
+    case "supersede": {
+      const id = mapRef(patch.id, aliases) ?? patch.id;
+      return id === patch.id ? patch : { ...patch, id };
+    }
+    case "connect": {
+      const from = mapRef(patch.from, aliases) ?? patch.from;
+      const to = mapRef(patch.to, aliases) ?? patch.to;
+      return from === patch.from && to === patch.to ? patch : { ...patch, from, to };
+    }
+    case "disconnect": {
+      const from = mapRef(patch.from, aliases) ?? patch.from;
+      const to = mapRef(patch.to, aliases);
+      return from === patch.from && to === patch.to ? patch : { ...patch, from, to };
+    }
+    case "group": {
+      const ids = patch.ids.map((id) => mapRef(id, aliases) ?? id);
+      return ids.every((id, index) => id === patch.ids[index]) ? patch : { ...patch, ids };
+    }
+    case "question":
+    case "decision": {
+      const id = mapRef(patch.id, aliases);
+      const after = mapRef(patch.after, aliases);
+      return id === patch.id && after === patch.after ? patch : { ...patch, id, after };
+    }
+  }
+}
+
+function dedupePlanPatches(board: Board, patches: Patch[], layout: Placement[]): { patches: Patch[]; layout: Placement[] } {
+  if (!patches.some((patch) => patch.op === "add")) return { patches, layout };
+  const live = board.items.filter((item) => item.status !== "rejected" && item.status !== "superseded");
+  if (!live.length) return { patches, layout };
+  const aliases = new Map<string, string>();
+  const droppedRefs = new Set<string>();
+  const rewritten: Patch[] = [];
+  for (const patch of patches) {
+    if (patch.op !== "add") {
+      rewritten.push(patch);
+      continue;
+    }
+    const incomingNegated = isNegated(patch.text);
+    let target: Item | undefined;
+    let edit: Extract<Patch, { op: "edit" }> | undefined;
+    for (const item of live) {
+      if (item.visual || item.imageId || item.kind === 'arrow' || (patch.ref && layout.some(p => p.id === patch.ref && p.visual))) continue;
+      const relation = restatementRelation(item.text, patch.text);
+      if (!relation) continue;
+      const contradiction = incomingNegated !== isNegated(item.text);
+      const resolving = item.kind === "question" && item.status === "open" && patch.kind !== "question";
+      const confirmation = patch.status === "accepted" && (item.status === "proposed" || item.status === "deferred");
+      if (item.status === "accepted" && (patch.status === "proposed" || patch.status === "open" || patch.kind === "question")) {
+        if (contradiction || patch.kind === "question") continue;
+        target = item;
+        break;
+      }
+      if (contradiction || resolving) {
+        target = item;
+        edit = { op: "edit", id: item.id, text: patch.text };
+        if (patch.kind) edit.kind = patch.kind;
+        else if (resolving) edit.kind = "note";
+        if (patch.status) edit.status = patch.status;
+        else if (resolving || confirmation) edit.status = "accepted";
+        break;
+      }
+      if (relation === "equal" || relation === "restates") {
+        target = item;
+        if (confirmation) edit = { op: "edit", id: item.id, text: patch.text, status: "accepted", ...(patch.kind ? { kind: patch.kind } : {}) };
+        break;
+      }
+      if (item.status === "accepted" && patch.status !== undefined && patch.status !== "accepted") {
+        target = item;
+        break;
+      }
+      target = item;
+      edit = { op: "edit", id: item.id, text: patch.text };
+      if (patch.kind) edit.kind = patch.kind;
+      if (patch.status) edit.status = patch.status;
+      else if (confirmation) edit.status = "accepted";
+      break;
+    }
+    if (!target) {
+      rewritten.push(patch);
+      continue;
+    }
+    if (patch.ref && !board.items.some((item) => item.id === patch.ref)) {
+      aliases.set(patch.ref, target.id);
+      droppedRefs.add(patch.ref);
+    }
+    if (edit) rewritten.push(edit);
+  }
+  if (!aliases.size && rewritten.length === patches.length && rewritten.every((patch, index) => patch === patches[index])) {
+    return { patches, layout };
+  }
+  return {
+    patches: rewritten.map((patch) => rewritePatchRefs(patch, aliases)),
+    layout: layout.filter((placement) => !droppedRefs.has(placement.id)),
+  };
+}
+
 export function applyStudioPlan(
   board: Board,
   plan: StudioPlan,
@@ -535,15 +654,25 @@ export function applyStudioPlan(
   const allowEdits = options.allowEdits !== false;
   const previous = (board as StudioBoard).insight;
   const originals = new Map(board.items.map(item => [item.id, item]));
-  const { board: { items, edges }, aliases } = applyPatchesWithRefs(board, allowEdits ? plan.patches : []);
-  if (allowEdits && plan.layout.length) applyLayout(items, aliases, plan.layout, originals);
+  const effective = allowEdits
+    ? dedupePlanPatches(board, plan.patches, plan.layout)
+    : { patches: [] as Patch[], layout: [] as Placement[] };
+  const { board: { items, edges }, aliases } = applyPatchesWithRefs(board, effective.patches);
+  if (allowEdits && effective.layout.length) applyLayout(items, aliases, effective.layout, originals);
   const out: StudioBoard = { items, edges };
   const revised = items.some(item => {
     const original = originals.get(item.id);
     return original && (item.text !== original.text || item.status !== original.status || item.kind !== original.kind);
-  }) || (allowEdits && plan.patches.some(patch => patch.op === "disconnect"));
+  }) || (allowEdits && effective.patches.some(patch => patch.op === "disconnect"));
   if (hasInsight(plan.insight) && !preview) out.insight = normalizeInsight(plan.insight);
   else if ((preview || !revised) && previous && hasInsight(previous)) out.insight = normalizeInsight(previous);
+  if (!preview && plan.confidence < LOW_CONFIDENCE) {
+    const base = out.insight && hasInsight(out.insight) ? normalizeInsight(out.insight) : emptyInsight();
+    if (!base.questions.includes(LOW_CONFIDENCE_CLARIFICATION)) {
+      base.questions = [...base.questions, LOW_CONFIDENCE_CLARIFICATION].slice(0, MAX_INSIGHT_ITEMS);
+      out.insight = base;
+    }
+  }
   const insight = preview ? emptyInsight() : out.insight ? normalizeInsight(out.insight) : emptyInsight();
   return { board: out, insight };
 }
@@ -614,7 +743,8 @@ export const STUDIO_SYSTEM = [
   "- Empty speech with no transcript: do not edit; summarise the current board only.",
   "- Never hallucinate. Ground every patch, node text and insight point in the board and transcript. Do not invent names, numbers, prices, dates or facts. Outside an explicit design request, if something is missing or uncertain, put it under questions or considerations as a suggestion instead of adding it to the board. Keep node text short (under 80 characters), sentence case, in the user's language.",
   '- Designing on request: when the user explicitly asks for a design ("design the checkout screen", "sketch the app", "design the database", "propose a flow"), you may add the elements that design reasonably needs even though the user did not name each one, as long as they follow from the request and the board and invent no names, numbers, prices, dates or facts. Mark every such guess with status "proposed" so it is drawn dashed as a tentative, unapproved suggestion; keep everything the user actually stated as "accepted" (or "open" for questions). Never present an unapproved guess as accepted or settled, and name the guesses in insight.considerations so the user can confirm or reject them.',
-  "- confidence: 0..1, how certain you are that the edits match the user's intent. Below 0.4 return no patches and no layout.",
+  "- confidence: 0..1, how certain you are that the edits match the user's intent. Below 0.4 return no patches and no layout. Between 0.4 and 0.7 apply only the edits you are sure of and put what is unclear into insight.questions as one direct clarifying question; never guess an id, name or number to raise confidence.",
+  "- Restatements and contradictions: if the user restates an existing live node in different words, do not add a duplicate; refine it with edit when they add detail, and when they contradict it (for example negate it or reverse it) use edit or supersede so the newest statement wins. Never downgrade an accepted node to proposed because of a tentative restatement, and never revive rejected nodes.",
   "",
   "INSIGHT (whole project, every turn unless preview):",
   "- summary: 2-4 sentences on what the project is and where it stands.",
@@ -1016,6 +1146,7 @@ export async function collectGeminiCompletion(
 
 export async function think(
   input: {
+    mode?: ThinkingMode;
     board: Board;
     selected: string[];
     text: string;
@@ -1035,6 +1166,7 @@ export async function think(
     context: input.context ?? [],
     engine: input.engine,
     preview: input.preview === true,
+    mode: input.mode,
   };
   const stream = input.engine === "nexus" && !input.preview && onPreview;
   const response = await fetch(STUDIO_ENDPOINT, {

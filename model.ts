@@ -12,6 +12,7 @@ export type Item = {
   kind: string;
   status: string;
   group?: string;
+  frames?: { id: string; name: string }[];
   visual?: {
     shape: "card" | "screen" | "database" | "person" | "decision" | "note" | "terminal" | "table" | "sketch";
     icon?: string;
@@ -595,6 +596,74 @@ function sameSubject(a: string, b: string): boolean {
   return ta[0] === tb[0];
 }
 
+const NEGATION_RE = /\b(?:not|never|no|cannot|nor|without)\b|\b[a-z]+n't\b/i;
+
+export function isNegated(text: string): boolean {
+  return NEGATION_RE.test(text);
+}
+
+export function semanticTokens(text: string): string[] {
+  return contentTokens(text);
+}
+
+export type Restatement = "equal" | "restates" | "refines";
+
+function covers(small: string[], large: Set<string>): boolean {
+  for (const token of small) if (!large.has(token)) return false;
+  return true;
+}
+
+function stem(token: string): string {
+  if (token.length > 4 && token.endsWith("ing")) return token.slice(0, -3);
+  if (token.length > 4 && token.endsWith("ed")) return token.slice(0, -2);
+  return token;
+}
+
+function restatementTokens(text: string): string[] {
+  return contentTokens(text).map(stem);
+}
+
+export function restatementRelation(existingText: string, incomingText: string): Restatement | null {
+  const existing = restatementTokens(existingText);
+  const incoming = restatementTokens(incomingText);
+  if (!existing.length || !incoming.length) return null;
+  const existingSet = new Set(existing);
+  const incomingSet = new Set(incoming);
+  if (covers(existing, incomingSet) && covers(incoming, existingSet)) return "equal";
+  if (incomingSet.size >= 2 && incoming.length < existing.length && existing.length <= incoming.length + 2 && covers(incoming, existingSet) && sameSubject(existingText, incomingText)) return "restates";
+  if (existing.length >= 2 && existing.length < incoming.length && incoming.length <= existing.length + 2 && covers(existing, incomingSet) && sameSubject(existingText, incomingText)) return "refines";
+  return null;
+}
+
+function resolveRestatement(ctx: Ctx, text: string, status: string, kind: string): boolean {
+  const incomingNegated = isNegated(text);
+  let best: { item: Item; relation: Restatement } | null = null;
+  for (const item of ctx.items) {
+    if (retiredStatus(item.status)) continue;
+    const relation = restatementRelation(item.text, text);
+    if (!relation) continue;
+    if (!best || relation === "equal" || (relation === "refines" && best.relation === "restates")) best = { item, relation };
+  }
+  if (!best) return false;
+  const { item, relation } = best;
+  const contradiction = incomingNegated !== isNegated(item.text);
+  const resolving = item.kind === "question" && item.status === "open";
+  const promotion = status === "accepted" && (item.status === "proposed" || item.status === "deferred");
+  if (!resolving && item.status === "accepted" && status === "proposed") return !contradiction;
+  if (!contradiction && !resolving && !promotion && (relation === "equal" || relation === "restates")) return true;
+  const nextKind = item.kind === "decision" ? "decision" : kind;
+  const nextStatus = status === "open" ? item.status : status;
+  const nextText = cap(text);
+  if (item.text === nextText && item.status === nextStatus && item.kind === nextKind) return true;
+  item.text = nextText;
+  item.status = nextStatus;
+  item.kind = nextKind;
+  item.color = colorFor(nextKind, nextStatus);
+  ctx.changed = true;
+  ctx.lastTouched = item.id;
+  return true;
+}
+
 function processClause(ctx: Ctx, clauseRaw: string): void {
   const clause = clauseRaw.trim();
   if (!clause) return;
@@ -724,6 +793,8 @@ function processClause(ctx: Ctx, clauseRaw: string): void {
       return;
     }
   }
+
+  if (status !== "open" && resolveRestatement(ctx, text, status, kind)) return;
 
   const phrase = norm(text);
   if (phrase && ctx.items.some((i) => !retiredStatus(i.status) && norm(i.text) === phrase)) return;

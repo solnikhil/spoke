@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { appendProgress, progressInput } from './progress.ts';
 
 const PROJECT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const HANDOFF_ID = /^h_[a-f0-9]{32}$/;
@@ -194,6 +195,8 @@ async function main() {
           '--- END APPROVED BRIEF ---',
           '',
           `The brief above is the exact approved prompt. Call get_board_image with id "${handoff.id}" to retrieve the matching PNG.`,
+          `Use report_progress with this same id to share short local updates. Optional itemIds must come from ${JSON.stringify(handoff.itemIds)}.`,
+          'report_progress also accepts optional evidence for those items: full Git commit refs, repo-relative changed files, test names with outcomes, explicit gaps, and one PNG screenshot. Evidence is stored as agent-reported claims; only the human in Spoke can verify items.',
         ];
         return textResult(lines.join('\n'));
       } catch {
@@ -250,6 +253,30 @@ async function main() {
         };
       } catch {
         return errorResult('Could not read the local Spoke handoff store on this device.');
+      }
+    },
+  );
+
+  server.registerTool(
+    'report_progress',
+    {
+      title: 'Report progress on a published Spoke handoff',
+      description:
+        'Append a short agent-reported update in Spoke on this device for one approved, non-revoked snapshot, optionally with scoped implementation evidence (per-item Git commit refs, changed files, test outcomes, explicit gaps, and one PNG screenshot). Does not change the snapshot or board. Evidence is recorded as agent claims and is never treated as human verification. Never include secrets or private data.',
+      inputSchema: progressInput,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (input) => {
+      try {
+        const active = () => readActiveHandoff(storeDir, input.id);
+        const snapshot = await active();
+        if (!snapshot) return errorResult(unavailableMessage(input.id));
+        await appendProgress(storeDir, snapshot, input, active);
+        return textResult(`Progress saved locally for ${input.id}.`);
+      } catch {
+        return errorResult(
+          'Progress not saved. Check that the snapshot is active, any item IDs are distinct and belong to it, and any evidence uses in-scope item IDs, full commit hashes, repo-relative paths, and a valid PNG screenshot within the size limits.',
+        );
       }
     },
   );

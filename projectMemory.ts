@@ -57,6 +57,17 @@ function contextOf(item: Item, live: Map<string, Item>, groups: Map<string, Item
   return context;
 }
 
+const negation = /\b(?:not|never|no|cannot|nor|without)\b|\b[a-z]+n't\b/i;
+
+function refinement(prior: string, next: string): boolean {
+  if (negation.test(prior) !== negation.test(next)) return false;
+  const before = terms(prior);
+  const after = terms(next);
+  if (before.size < 2 || after.size <= before.size) return false;
+  for (const word of before) if (!after.has(word)) return false;
+  return true;
+}
+
 export function readMemory(raw: unknown): MemoryLink[] {
   if (!Array.isArray(raw)) return [];
   return raw.slice(-64).filter(link => link && typeof link.itemId === 'string' &&
@@ -67,13 +78,19 @@ export function linkDecision(doc: Project, next: Board, entry: Entry): MemoryLin
   const before = new Map(doc.board.items.map(item => [item.id, item]));
   const links = [...(doc.memory ?? [])];
   if (entry.pending || !entry.changed) return links.slice(-64);
+  const live = new Map(next.items.filter(item => item.status === 'accepted').map(item => [item.id, item]));
+  const kept = links.map(link => {
+    const item = live.get(link.itemId);
+    return item && item.text !== link.label && refinement(link.label, item.text) ? { ...link, label: item.text } : link;
+  });
   for (const item of next.items) {
     const prior = before.get(item.id);
     if (!item.text || item.status !== 'accepted' || (prior?.text === item.text && prior.status === item.status)) continue;
     if (!reason.test(entry.text) && !['constraint', 'goal', 'decision'].includes(item.kind)) continue;
-    links.push({ itemId: item.id, label: item.text, entryId: entry.id });
+    if (kept.some(link => link.itemId === item.id && link.entryId === entry.id)) continue;
+    kept.push({ itemId: item.id, label: item.text, entryId: entry.id });
   }
-  return links.slice(-64);
+  return kept.slice(-64);
 }
 
 export function decisionSources<T extends Entry>(doc: Project<T>) {
@@ -84,7 +101,8 @@ export function decisionSources<T extends Entry>(doc: Project<T>) {
   for (const entry of doc.transcript) if (entry.changed && !entry.pending) entries.set(entry.id, entry);
   for (const link of doc.memory) {
     const entry = entries.get(link.entryId);
-    if (entry && live.get(link.itemId)?.text === link.label) sources.set(link.itemId, entry);
+    const item = live.get(link.itemId);
+    if (entry && item && (item.text === link.label || refinement(link.label, item.text))) sources.set(link.itemId, entry);
   }
   return sources;
 }

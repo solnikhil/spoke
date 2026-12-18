@@ -30,6 +30,11 @@ PARAKEET_QUANTIZATION = "int8"
 PARAKEET_REQUIRED = ("config.json", "encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "vocab.txt")
 PARAKEET_DIR = "parakeet-v3"
 ENGINE_MODULES = {"moonshine": "moonshine_voice", "whisper": "faster_whisper", "parakeet": "onnx_asr"}
+REFINE_MAX_FRAMES = 300
+REFINE_MIN_SAMPLES = 1600
+REFINE_FLOOR = 0.006
+REFINE_PEAK_RATIO = 0.18
+REFINE_PAD_FRAMES = 2
 
 
 def log(message):
@@ -275,8 +280,12 @@ class TurnWriter:
         self.partial = ""
 
 
+def frame_rms(frame):
+    return float(np.sqrt(float(np.mean(frame * frame))))
+
+
 class MoonshineEngine:
-    def __init__(self, proto, marker):
+    def __init__(self, proto, marker, refiner=None):
         from moonshine_voice import Transcriber, string_to_model_arch
 
         model_dir = resolve_model_dir(marker)
@@ -287,6 +296,10 @@ class MoonshineEngine:
         self.done_lines = set()
         self.error = None
         self.finished = False
+        self.refiner = refiner
+        self.turn_frames = []
+        self.pending_finals = deque()
+        self.draining = False
         self.transcriber = Transcriber(str(model_dir), model_arch=arch, update_interval=0.1)
         self.stream = self.transcriber.create_stream(update_interval=0.1)
         self.stream.add_listener(self.on_event)
@@ -308,13 +321,40 @@ class MoonshineEngine:
         if complete:
             if line_id is not None:
                 self.done_lines.add(line_id)
-            self.writer.finish(text)
+            if self.refiner is not None:
+                self.pending_finals.append(text)
+            else:
+                self.writer.finish(text)
         elif text:
+            if self.refiner is not None and (self.pending_finals or self.draining):
+                return
             self.writer.update(text)
+
+    def _drain(self):
+        self.draining = True
+        try:
+            while self.pending_finals:
+                text = self.pending_finals.popleft()
+                frames = self.turn_frames
+                self.turn_frames = []
+                if self.refiner is not None and frames and text:
+                    try:
+                        refined = clean_text(self.refiner.refine(frames, text))
+                    except Exception as exc:
+                        log(f"refine failed: {exc!r}")
+                        refined = ""
+                    if refined:
+                        text = refined
+                self.writer.finish(text)
+        finally:
+            self.draining = False
 
     def push(self, frame):
         if self.error is not None:
             raise RuntimeError(str(self.error))
+        if self.refiner is not None:
+            self._drain()
+            self.turn_frames.append(frame)
         self.stream.add_audio(frame.tolist(), SAMPLE_RATE)
         if self.error is not None:
             raise RuntimeError(str(self.error))
@@ -324,8 +364,10 @@ class MoonshineEngine:
             return
         self.finished = True
         try:
+            self._drain()
             self.stream.stop()
         finally:
+            self._drain()
             if self.writer.partial:
                 self.writer.finish(self.writer.partial)
             try:
@@ -516,7 +558,61 @@ def parakeet_decoder(marker):
     return decode
 
 
-def load_engine(name, proto):
+class ParakeetRefiner:
+    def __init__(self, marker=None, decode=None):
+        self.decode = decode or parakeet_decoder(marker)
+
+    def window(self, frames):
+        if not frames or len(frames) > REFINE_MAX_FRAMES:
+            return None
+        levels = [frame_rms(frame) for frame in frames]
+        peak = max(levels)
+        if peak < REFINE_FLOOR:
+            return None
+        gate = max(REFINE_FLOOR, peak * REFINE_PEAK_RATIO)
+        voiced = [index for index, level in enumerate(levels) if level >= gate]
+        if not voiced:
+            return None
+        start = max(0, voiced[0] - REFINE_PAD_FRAMES)
+        end = min(len(frames), voiced[-1] + 1 + REFINE_PAD_FRAMES)
+        window = frames[start:end]
+        audio = window[0] if len(window) == 1 else np.concatenate(window)
+        if len(audio) < REFINE_MIN_SAMPLES:
+            return None
+        return audio
+
+    def refine(self, frames, fallback):
+        fallback = clean_text(fallback)
+        if not fallback:
+            return fallback
+        audio = self.window(frames)
+        if audio is None:
+            return fallback
+        try:
+            text = clean_text(self.decode(audio))
+        except Exception as exc:
+            log(f"refine decode failed: {exc!r}")
+            return fallback
+        return text or fallback
+
+
+def load_refiner():
+    try:
+        marker = read_marker("parakeet")
+        problem = marker_problem("parakeet", marker)
+        if problem is not None:
+            log(f"refine unavailable: parakeet {problem}")
+            return None
+        if not module_available("parakeet"):
+            log("refine unavailable: parakeet package missing")
+            return None
+        return ParakeetRefiner(marker)
+    except Exception as exc:
+        log(f"refine unavailable: {exc!r}")
+        return None
+
+
+def load_engine(name, proto, refine=False):
     marker = read_marker(name)
     problem = marker_problem(name, marker)
     if problem is not None:
@@ -524,7 +620,8 @@ def load_engine(name, proto):
     if not module_available(name):
         raise RuntimeError(f"{name}: python package missing")
     if name == "moonshine":
-        return MoonshineEngine(proto, marker)
+        refiner = load_refiner() if refine else None
+        return MoonshineEngine(proto, marker, refiner=refiner)
     if name == "whisper":
         return WindowedEngine(
             proto,
@@ -548,7 +645,7 @@ def load_engine(name, proto):
     raise RuntimeError("unknown engine")
 
 
-def run_worker(engine_name):
+def run_worker(engine_name, refine=False):
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
@@ -571,12 +668,12 @@ def run_worker(engine_name):
 
     def worker():
         try:
-            engine = load_engine(engine_name, proto)
+            engine = load_engine(engine_name, proto, refine=refine)
         except Exception as exc:
             log(f"engine load failed: {exc!r}")
             proto.send({"type": "Error", "message": "speech engine unavailable"})
             os._exit(1)
-        proto.send({"type": "Ready", "engine": engine_name})
+        proto.send({"type": "Ready", "engine": engine_name, "refine": bool(getattr(engine, "refiner", None) is not None)})
         while True:
             with cond:
                 while not state["queue"] and not state["closing"]:
@@ -652,6 +749,7 @@ def run_worker(engine_name):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", choices=ENGINES)
+    parser.add_argument("--refine", action="store_true")
     parser.add_argument("--provision", choices=ENGINES)
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args()
@@ -665,7 +763,7 @@ def main():
         sys.stdout.flush()
         return 0
     if args.engine:
-        run_worker(args.engine)
+        run_worker(args.engine, refine=args.refine)
         return 0
     parser.print_help(sys.stderr)
     return 2

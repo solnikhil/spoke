@@ -9,6 +9,7 @@ import { fireworksPlugin } from './fireworks.ts';
 import { deliveryPlugin } from './delivery.ts';
 import { studioPlugin } from './studioServer.ts';
 import { vaultPlugin } from './vaultServer.ts';
+import { appendVerification, evidenceScreenshotPath, readEvidence, readProgress, readVerifications, verificationInput } from './progress.ts';
 
 const API_BASE = '/__spoke/handoffs';
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -202,7 +203,7 @@ async function readHandoff(storeDir: string, id: string): Promise<StoredHandoff 
   } catch {
     return null;
   }
-  return isStoredHandoff(parsed) ? parsed : null;
+  return isStoredHandoff(parsed) && parsed.id === id ? parsed : null;
 }
 
 async function listHandoffs(storeDir: string): Promise<StoredHandoff[]> {
@@ -518,6 +519,105 @@ function createMiddleware(getProjectRoot: () => string): Middleware {
           }
           res.setHeader('Allow', 'GET, POST');
           throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
+        }
+
+        const progressMatch = /^\/__spoke\/handoffs\/([^/]+)\/progress$/.exec(pathname);
+        if (progressMatch) {
+          if (method !== 'GET') {
+            res.setHeader('Allow', 'GET');
+            throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
+          }
+          const id = progressMatch[1];
+          const meta = await readHandoff(storeDir, id);
+          if (!meta || meta.revokedAt !== null) throw new HttpError(404, 'not_found', 'Snapshot not found.');
+          const progress = await readProgress(storeDir, meta);
+          sendJson(res, 200, { ok: true, id, progress });
+          return;
+        }
+
+        const evidenceMatch = /^\/__spoke\/handoffs\/([^/]+)\/evidence$/.exec(pathname);
+        if (evidenceMatch) {
+          if (method !== 'GET') {
+            res.setHeader('Allow', 'GET');
+            throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
+          }
+          const id = evidenceMatch[1] ?? '';
+          const meta = await readHandoff(storeDir, id);
+          if (!meta || meta.revokedAt !== null) throw new HttpError(404, 'not_found', 'Snapshot not found.');
+          const evidence = await readEvidence(storeDir, meta);
+          const verifications = await readVerifications(storeDir, meta);
+          sendJson(res, 200, { ok: true, id, scope: meta.itemIds, evidence, verifications });
+          return;
+        }
+
+        const screenshotMatch = /^\/__spoke\/handoffs\/([^/]+)\/evidence\/(\d+)\/screenshot$/.exec(pathname);
+        if (screenshotMatch) {
+          if (method !== 'GET' && method !== 'HEAD') {
+            res.setHeader('Allow', 'GET, HEAD');
+            throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
+          }
+          const id = screenshotMatch[1] ?? '';
+          const seq = Number(screenshotMatch[2]);
+          const meta = await readHandoff(storeDir, id);
+          if (!meta || meta.revokedAt !== null) throw new HttpError(404, 'not_found', 'Snapshot not found.');
+          const evidence = await readEvidence(storeDir, meta);
+          const record = evidence.find((item) => item.seq === seq);
+          if (!record?.screenshot) throw new HttpError(404, 'not_found', 'Screenshot not found.');
+          let png: Buffer;
+          try {
+            const file = evidenceScreenshotPath(storeDir, meta, seq);
+            const stat = await fs.lstat(file);
+            if (!stat.isFile() || stat.size !== record.screenshot.bytes || stat.size > MAX_IMAGE_BYTES) {
+              throw new Error('Invalid screenshot file');
+            }
+            png = await fs.readFile(file);
+          } catch {
+            throw new HttpError(404, 'not_found', 'Screenshot not found.');
+          }
+          const digest = createHash('sha256').update(png).digest('hex');
+          if (
+            png.length !== record.screenshot.bytes ||
+            digest !== record.screenshot.sha256 ||
+            png.length < 33 ||
+            !png.subarray(0, 8).equals(PNG_SIGNATURE) ||
+            png.toString('ascii', 12, 16) !== 'IHDR'
+          ) {
+            throw new HttpError(500, 'evidence_integrity', 'The stored screenshot failed its integrity check.');
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'image/png');
+          res.setHeader('Content-Length', String(png.length));
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Referrer-Policy', 'no-referrer');
+          res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+          res.end(method === 'HEAD' ? undefined : png);
+          return;
+        }
+
+        const verifyMatch = /^\/__spoke\/handoffs\/([^/]+)\/verify$/.exec(pathname);
+        if (verifyMatch) {
+          if (method !== 'POST') {
+            res.setHeader('Allow', 'POST');
+            throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
+          }
+          const body = await readBody(req, 8192);
+          const id = verifyMatch[1] ?? '';
+          const meta = await readHandoff(storeDir, id);
+          if (!meta || meta.revokedAt !== null) throw new HttpError(404, 'not_found', 'Snapshot not found.');
+          const parsed = verificationInput.safeParse(parseJson(body));
+          if (!parsed.success) {
+            throw new HttpError(400, 'invalid_request', 'Verification must name 1 to 20 distinct item IDs from this snapshot with a verified or rejected verdict.');
+          }
+          if (parsed.data.itemIds.some((itemId) => !meta.itemIds.includes(itemId)) || new Set(parsed.data.itemIds).size !== parsed.data.itemIds.length) {
+            throw new HttpError(400, 'invalid_request', 'Verification item IDs must be distinct and belong to this snapshot.');
+          }
+          const verification = await appendVerification(storeDir, meta, parsed.data, async () => {
+            const current = await readHandoff(storeDir, id);
+            return current && current.revokedAt === null ? current : null;
+          });
+          sendJson(res, 200, { ok: true, id, verification });
+          return;
         }
 
         const revokeMatch = /^\/__spoke\/handoffs\/([^/]+)\/revoke$/.exec(pathname);

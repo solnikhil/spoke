@@ -10,6 +10,16 @@ class SpokePcmProcessor extends AudioWorkletProcessor {
     this.pos = 0;
     this.frame = new Int16Array(FRAME_SAMPLES);
     this.filled = 0;
+    this.port.onmessage = ({ data }) => {
+      if (data !== 'flush') return;
+      if (this.filled) {
+        const out = this.frame.slice();
+        out.fill(0, this.filled);
+        this.port.postMessage(out.buffer, [out.buffer]);
+        this.filled = 0;
+      }
+      this.port.postMessage('flushed');
+    };
   }
 
   process(inputs) {

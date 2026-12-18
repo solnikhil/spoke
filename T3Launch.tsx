@@ -4,6 +4,7 @@ import { exportPNG } from './scene.ts';
 import { writeBrief } from './studio.ts';
 import { blobToDataUrl, createHandoff } from './Handoff.tsx';
 import { safeExternalUrl, safeReceiptUrl } from './DirectDelivery.tsx';
+import { rememberScope } from './boardProgress.ts';
 
 const intent = 'plan only — propose an approach for the scoped work; do not implement it';
 const endpoint = '/__spoke/direct';
@@ -19,6 +20,7 @@ async function direct(action: 'connect' | 'send', id?: string) {
 }
 
 type Props = {
+  boardId: string;
   title: string;
   board: Board;
   selected: string[];
@@ -27,7 +29,7 @@ type Props = {
   setBusy: (busy: boolean) => void;
 };
 
-export default function T3Launch({ title, board, selected, engine, busy, setBusy }: Props) {
+export default function T3Launch({ boardId, title, board, selected, engine, busy, setBusy }: Props) {
   const [snapshot] = useState(() => scope(board, selected));
   const [prompt, setPrompt] = useState<string | null>(null);
   const [image, setImage] = useState('');
@@ -87,6 +89,7 @@ export default function T3Launch({ title, board, selected, engine, busy, setBusy
         edgeIds: snapshot.edges.map(edge => edge.id), image: { base64: image.split(',')[1] },
       });
       sent.current = true;
+      await rememberScope(boardId, published.id, snapshot);
       setPublishedId(published.id);
       setMessage('Starting the planning thread...');
       const result = await direct('send', published.id);

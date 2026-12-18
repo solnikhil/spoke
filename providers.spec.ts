@@ -515,9 +515,10 @@ async function waitForActiveBoard(
 
 async function openProviders(page: Page): Promise<Locator> {
   if (!await page.locator('.provider-btn').isVisible()) await page.locator('.expand-chat').click();
-  await page.locator('.provider-btn').click();
-  const dialog = page.getByRole('dialog', { name: 'Voice & AI providers' });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Voice & AI' }).click();
   return dialog;
 }
 
@@ -534,10 +535,7 @@ test('a fresh workspace opens a blank board with Nexus Auto and browser voice de
   await page.goto('/');
   await expect(page).toHaveTitle('Untitled board · Spoke', { timeout: 15000 });
   await expect(page.locator('.board-title')).toHaveText('Untitled board');
-  await expect(page.locator('.provider-btn')).toHaveAttribute(
-    'aria-label',
-    'Nexus Auto',
-  );
+  await expect(page.locator('.mic-btn')).toBeEnabled();
 
   const dialog = await openProviders(page);
   const nexus = dialog.getByRole('radio', { name: 'Nexus Auto' });
@@ -585,7 +583,7 @@ test('typed previews require opt-in, disappear on clear and never enter history 
     await fulfillJson(route, 200, previewResponse());
   });
   await page.goto('/');
-  await expect(page.locator('.provider-btn')).toHaveText('Nexus Auto');
+  await expect(page.locator('.mic-btn')).toBeEnabled();
   const dialog = await openProviders(page);
   const toggle = dialog.getByRole('checkbox', { name: /Preview as I type/ });
   await expect(toggle).not.toBeChecked();
@@ -750,6 +748,8 @@ test('a typed thought stays pending with no premature board change, then commits
   });
   expect(studio.requests[0].board).toEqual({ items: [], edges: [] });
 
+  await expect(panel.locator('[data-tab="outline"]')).toHaveAttribute('aria-selected', 'true');
+  await showTab(panel, 'Insight');
   await expect(panel.locator('.iv-summary-text')).toHaveText(AI_INSIGHT.summary);
   await expect(panel.locator('.iv-decisions .iv-item-text')).toHaveText(AI_INSIGHT.decisions);
   await expect(panel.locator('.iv-questions .iv-item-text')).toHaveText(AI_INSIGHT.questions);
@@ -961,6 +961,8 @@ test('a failed Nexus Auto request keeps the original transcript and board intact
   });
   expect(studio.requests[1].board).toEqual({ items: [], edges: [] });
 
+  await expect(panel.locator('[data-tab="transcript"]')).toHaveAttribute('aria-selected', 'true');
+  await showTab(panel, 'Insight');
   await expect(panel.locator('.iv-summary-text')).toHaveText(AI_INSIGHT.summary);
   await showTab(panel, 'Outline');
   await expect(panel.locator('.outline-text')).toHaveText([
@@ -1104,27 +1106,87 @@ test('a stale Nexus Auto reply that resolves after switching boards is never app
   expectNoLeaks(traffic);
 });
 
+test('Moonshine uses the tested microphone after reload, stops tracks, and never substitutes a missing device', async ({ page }) => {
+  await page.context().grantPermissions(['microphone'], { origin: BASE_URL });
+  await installProviderRoutes(page, { local: { moonshine: true, parakeet: true } });
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('spoke.providers.v2')) localStorage.setItem('spoke.providers.v2', JSON.stringify({ engine: 'local', voice: 'moonshine' }));
+  });
+  await installVaultRoute(page);
+  const connections: string[] = [];
+  const closed: string[] = [];
+  await page.routeWebSocket(/\/__spoke\/speech/, ws => {
+    connections.push(ws.url());
+    ws.onMessage(data => {
+      if (typeof data !== 'string' || JSON.parse(data).type !== 'CloseStream') return;
+      closed.push(ws.url());
+      ws.send(JSON.stringify({ type: 'TurnInfo', event: 'EndOfTurn', turn_index: 0, transcript: 'Add a booking reminder' }));
+      ws.close({ code: 1000 });
+    });
+  });
+  await page.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    const open = devices.getUserMedia.bind(devices);
+    devices.getUserMedia = async constraints => {
+      const stream = await open(constraints);
+      const track = stream.getAudioTracks()[0];
+      Object.assign(window, { captureTrack: track });
+      return stream;
+    };
+  });
+  const capture = () => page.evaluate(() => {
+    const track = (window as Window & { captureTrack?: MediaStreamTrack }).captureTrack;
+    return track && [track.getSettings().deviceId, track.readyState];
+  });
+  await page.goto('/');
+  await page.locator('.expand-chat').click();
+  await page.getByRole('button', { name: 'Choose microphone' }).click();
+  const picker = page.getByRole('combobox', { name: 'Microphone' });
+  await page.getByText('Refine Moonshine captions', { exact: true }).click();
+  await picker.selectOption({ label: 'Fake Audio Input 2' });
+  const selected = await picker.inputValue();
+  expect(selected).toBeTruthy();
+  await page.getByRole('button', { name: 'Test mic' }).click();
+  await expect.poll(capture).toEqual([selected, 'live']);
+  await expect(page.getByRole('meter')).toBeVisible();
+  expect(connections).toEqual([]);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(capture).toEqual([selected, 'ended']);
+  await page.reload();
+  await expect(page.locator('.mic-btn')).toBeEnabled();
+  await page.locator('.mic-btn').hover();
+  await expect.poll(() => connections.length).toBe(1);
+  expect(await capture()).toBeUndefined();
+  await page.locator('.mic-btn').click();
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  await expect(page.locator('.mic-btn')).toHaveAttribute('aria-pressed', 'true');
+  expect(await capture()).toEqual([selected, 'live']);
+  expect(connections).toHaveLength(1);
+  expect(connections[0]).toContain('model=moonshine');
+  expect(connections[0]).toContain('refine=1');
+  expect(connections[0]).not.toContain(selected);
+  await page.locator('.mic-btn').click();
+  await expect.poll(capture).toEqual([selected, 'ended']);
+  await expect.poll(() => closed.length).toBe(1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('spoke.workspace.v1'))).toContain('Add a booking reminder');
+  await page.evaluate(() => {
+    const key = 'spoke.editor.v1';
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), microphone: 'unplugged' }));
+  });
+  await page.reload();
+  await page.locator('.mic-btn').click();
+  await expect(page.locator('.toast-msg')).toContainText('Selected microphone unavailable');
+  expect(await capture()).toBeUndefined();
+});
+
 test('synthetic Flux capture keeps interim previews speculative and commits each final turn through mocked Studio', async ({
   page,
 }) => {
   const traffic = trackTraffic(page, [...SPOKE_BASE, '/__spoke/speech'], ['/__spoke/speech']);
   await installProviderRoutes(page, { providers: { fireworks: true, deepgram: true } });
   await installVaultRoute(page);
-  const slowFirst = createGate();
-  let previewsFulfilled = 0;
   const studio = await installStudioRoute(page, async (body, route) => {
-    if (body.preview) {
-      if (body.text === 'Add a booking reminder') {
-        slowFirst.markArrived();
-        await slowFirst.waitRelease();
-        await fulfillJson(route, 200, previewResponse()).catch(() => undefined);
-        slowFirst.markSettled();
-        return;
-      }
-      await fulfillJson(route, 200, previewResponse());
-      previewsFulfilled += 1;
-      return;
-    }
+    expect(body.preview).toBe(false);
     if (body.text === FIRST_VOICE) {
       await fulfillJson(route, 200, studioResponse(BOOKING_BOARD, BOOKING_INSIGHT));
       return;
@@ -1149,10 +1211,7 @@ test('synthetic Flux capture keeps interim previews speculative and commits each
 
   await page.goto('/');
   await expect(page).toHaveTitle('Untitled board · Spoke', { timeout: 15000 });
-  await expect(page.locator('.provider-btn')).toHaveAttribute(
-    'aria-label',
-    'Nexus Auto',
-  );
+  await expect(page.locator('.mic-btn')).toBeEnabled();
 
   const dialog = await openProviders(page);
   const flux = dialog.getByRole('radio', { name: /^Deepgram Flux/ });
@@ -1191,17 +1250,8 @@ test('synthetic Flux capture keeps interim previews speculative and commits each
     }),
   );
   await expect(bubble.locator('.heard')).toContainText('Add a booking reminder');
-  await expect.poll(() => studio.requests.filter((entry) => entry.preview).length).toBeGreaterThanOrEqual(1);
-  await slowFirst.arrived;
   await expect.poll(pixels).not.toBe(idlePixels);
-
-  const firstPreview = studio.requests.filter((entry) => entry.preview)[0];
-  expect(firstPreview).toMatchObject({
-    text: 'Add a booking reminder',
-    engine: 'nexus',
-    preview: true,
-  });
-  expect(firstPreview.board).toEqual({ items: [], edges: [] });
+  expect(studio.requests).toEqual([]);
   await expect(bubble.locator('.heard')).toContainText('Add a booking reminder');
   expect((await readActiveDoc(page))?.board.items ?? []).toEqual([]);
   expect((await readActiveDoc(page))?.transcript ?? []).toEqual([]);
@@ -1214,7 +1264,9 @@ test('synthetic Flux capture keeps interim previews speculative and commits each
   await showTab(panel, 'Outline');
   await expect(panel.getByText('No thoughts yet')).toBeVisible();
   await showTab(panel, 'Transcript');
-  await expect(panel.getByText('Nothing said yet')).toBeVisible();
+  await expect(panel.locator('.live-transcript')).toHaveText('Add a booking reminder');
+  await panel.getByRole('button', { name: 'Pace & voice input' }).click();
+  await expect(panel.locator('.voice-stats')).toContainText('Deepgram Flux');
 
   socket.send(
     JSON.stringify({
@@ -1225,10 +1277,8 @@ test('synthetic Flux capture keeps interim previews speculative and commits each
     }),
   );
   await expect(bubble.locator('.heard')).toContainText('Add a booking reminder for students');
-  await expect.poll(() => studio.requests.filter((entry) => entry.preview).length).toBeGreaterThanOrEqual(2);
-  await expect.poll(() => previewsFulfilled).toBeGreaterThanOrEqual(1);
-  slowFirst.release();
-  await slowFirst.settled;
+  await expect(panel.locator('.live-transcript')).toHaveText('Add a booking reminder for students');
+  expect(studio.requests).toEqual([]);
   await expect(bubble.locator('.heard')).toContainText('Add a booking reminder for students');
   expect((await readActiveDoc(page))?.board.items ?? []).toEqual([]);
   expect((await readActiveDoc(page))?.transcript ?? []).toEqual([]);
@@ -1269,8 +1319,6 @@ test('synthetic Flux capture keeps interim previews speculative and commits each
   expect(rawFirst).not.toContain('spec-draft');
   expect(rawFirst).not.toContain(SPEC_TEXT);
 
-  const previewsBeforeSecond = studio.requests.filter((entry) => entry.preview).length;
-  const fulfilledBeforeSecond = previewsFulfilled;
   socket.send(
     JSON.stringify({
       type: 'TurnInfo',
@@ -1280,20 +1328,8 @@ test('synthetic Flux capture keeps interim previews speculative and commits each
     }),
   );
   await expect(bubble.locator('.heard')).toContainText('Add a calendar sync');
-  await expect
-    .poll(() => studio.requests.filter((entry) => entry.preview).length)
-    .toBeGreaterThan(previewsBeforeSecond);
-  await expect.poll(() => previewsFulfilled).toBeGreaterThan(fulfilledBeforeSecond);
-  await page.waitForTimeout(150);
-
-  const previews = studio.requests.filter((entry) => entry.preview);
-  const secondPreview = previews[previews.length - 1];
-  expect(secondPreview).toMatchObject({
-    text: 'Add a calendar sync',
-    engine: 'nexus',
-    preview: true,
-  });
-  expect(secondPreview.board.items.map((item) => item.id)).toEqual(['ai-booking', 'ai-students']);
+  await expect(panel.locator('.live-transcript')).toHaveText('Add a calendar sync');
+  expect(studio.requests).toHaveLength(1);
   await expect(bubble.locator('.heard')).toContainText('Add a calendar sync');
   const midDoc = await readActiveDoc(page);
   expect(midDoc?.board.items.map((item) => item.id)).toEqual(['ai-booking', 'ai-students']);
@@ -1329,6 +1365,7 @@ test('synthetic Flux capture keeps interim previews speculative and commits each
   ]);
 
   const finals = studio.requests.filter((entry) => !entry.preview);
+  expect(studio.requests).toHaveLength(2);
   expect(finals).toHaveLength(2);
   expect(finals[1]).toMatchObject({
     text: SECOND_VOICE,

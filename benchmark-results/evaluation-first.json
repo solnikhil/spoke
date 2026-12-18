@@ -1,0 +1,3232 @@
+{
+  "version": 1,
+  "ok": false,
+  "complete": true,
+  "total": 525,
+  "passed": 504,
+  "failed": 21,
+  "categories": [
+    {
+      "category": "messy",
+      "expected": 100,
+      "total": 100,
+      "passed": 80,
+      "failed": 20
+    },
+    {
+      "category": "corrections",
+      "expected": 100,
+      "total": 100,
+      "passed": 100,
+      "failed": 0
+    },
+    {
+      "category": "visual",
+      "expected": 100,
+      "total": 100,
+      "passed": 100,
+      "failed": 0
+    },
+    {
+      "category": "memory",
+      "expected": 100,
+      "total": 100,
+      "passed": 100,
+      "failed": 0
+    },
+    {
+      "category": "ambiguousRefs",
+      "expected": 50,
+      "total": 50,
+      "passed": 49,
+      "failed": 1
+    },
+    {
+      "category": "longSessions",
+      "expected": 50,
+      "total": 50,
+      "passed": 50,
+      "failed": 0
+    },
+    {
+      "category": "handoff",
+      "expected": 25,
+      "total": 25,
+      "passed": 25,
+      "failed": 0
+    }
+  ],
+  "results": [
+    {
+      "id": "messy-001",
+      "category": "messy",
+      "scenario": "  add   appointment reminders   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add appointment reminders'\n-   'appointment reminders'\n  ]\n"
+    },
+    {
+      "id": "messy-002",
+      "category": "messy",
+      "scenario": "Add a note for the appointment reminders",
+      "passed": true
+    },
+    {
+      "id": "messy-003",
+      "category": "messy",
+      "scenario": "please\tadd appointment reminders\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add appointment reminders'\n-   'appointment reminders'\n  ]\n"
+    },
+    {
+      "id": "messy-004",
+      "category": "messy",
+      "scenario": "well, maybe add appointment reminders after walk-in visits",
+      "passed": true
+    },
+    {
+      "id": "messy-005",
+      "category": "messy",
+      "scenario": "add walk-in visits, wait, scratch that, appointment reminders",
+      "passed": true
+    },
+    {
+      "id": "messy-006",
+      "category": "messy",
+      "scenario": "uh, should we keep walk-in visits or try appointment reminders?",
+      "passed": true
+    },
+    {
+      "id": "messy-007",
+      "category": "messy",
+      "scenario": "okay, add appointment reminders for the",
+      "passed": true
+    },
+    {
+      "id": "messy-008",
+      "category": "messy",
+      "scenario": "please don't add appointment reminders",
+      "passed": true
+    },
+    {
+      "id": "messy-009",
+      "category": "messy",
+      "scenario": "I guess walk-in visits might beat appointment reminders",
+      "passed": true
+    },
+    {
+      "id": "messy-010",
+      "category": "messy",
+      "scenario": "add appointment reminders, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-001",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-002",
+      "category": "corrections",
+      "scenario": "Rename the selected item to appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-003",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-004",
+      "category": "corrections",
+      "scenario": "Make that card read appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-005",
+      "category": "corrections",
+      "scenario": "Have this note say appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-006",
+      "category": "corrections",
+      "scenario": "Wait, change it to say appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-007",
+      "category": "corrections",
+      "scenario": "Turn this into appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-008",
+      "category": "corrections",
+      "scenario": "This one should read appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-009",
+      "category": "corrections",
+      "scenario": "Do not replace this with appointment reminders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-010",
+      "category": "corrections",
+      "scenario": "Replace this with appointment reminders?",
+      "passed": true
+    },
+    {
+      "id": "visual-001",
+      "category": "visual",
+      "scenario": "Wireframe: Patient intake then Triage",
+      "passed": true
+    },
+    {
+      "id": "visual-002",
+      "category": "visual",
+      "scenario": "Sketch screens: Patient intake, Triage, Consultation",
+      "passed": true
+    },
+    {
+      "id": "visual-003",
+      "category": "visual",
+      "scenario": "Draw flow: Patient intake then Triage then Consultation then Discharge",
+      "passed": true
+    },
+    {
+      "id": "visual-004",
+      "category": "visual",
+      "scenario": "Diagram flow: Patient intake, Triage, Consultation, Discharge, Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-005",
+      "category": "visual",
+      "scenario": "Please wireframe: Patient intake then Triage then Consultation then Discharge then Survey then Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-006",
+      "category": "visual",
+      "scenario": "Draw architecture: Clinic App, Clinic API, Clinic Database",
+      "passed": true
+    },
+    {
+      "id": "visual-007",
+      "category": "visual",
+      "scenario": "Draw architecture: Clinic Worker then Clinic Store",
+      "passed": true
+    },
+    {
+      "id": "visual-008",
+      "category": "visual",
+      "scenario": "Draw architecture: Clinic Browser, Clinic Server, Clinic Queue, Clinic DB",
+      "passed": true
+    },
+    {
+      "id": "visual-009",
+      "category": "visual",
+      "scenario": "Draw architecture: Clinic Client then Clinic Service then Clinic Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-010",
+      "category": "visual",
+      "scenario": "Draw architecture: Clinic Gateway, Clinic API, Clinic Worker, Clinic Database, Clinic Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-011",
+      "category": "messy",
+      "scenario": "  add   online orders   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add online orders'\n-   'online orders'\n  ]\n"
+    },
+    {
+      "id": "messy-012",
+      "category": "messy",
+      "scenario": "Add a note for the online orders",
+      "passed": true
+    },
+    {
+      "id": "messy-013",
+      "category": "messy",
+      "scenario": "please\tadd online orders\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add online orders'\n-   'online orders'\n  ]\n"
+    },
+    {
+      "id": "messy-014",
+      "category": "messy",
+      "scenario": "well, maybe add online orders after cash payments",
+      "passed": true
+    },
+    {
+      "id": "messy-015",
+      "category": "messy",
+      "scenario": "add cash payments, wait, scratch that, online orders",
+      "passed": true
+    },
+    {
+      "id": "messy-016",
+      "category": "messy",
+      "scenario": "uh, should we keep cash payments or try online orders?",
+      "passed": true
+    },
+    {
+      "id": "messy-017",
+      "category": "messy",
+      "scenario": "okay, add online orders for the",
+      "passed": true
+    },
+    {
+      "id": "messy-018",
+      "category": "messy",
+      "scenario": "please don't add online orders",
+      "passed": true
+    },
+    {
+      "id": "messy-019",
+      "category": "messy",
+      "scenario": "I guess cash payments might beat online orders",
+      "passed": true
+    },
+    {
+      "id": "messy-020",
+      "category": "messy",
+      "scenario": "add online orders, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-011",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-012",
+      "category": "corrections",
+      "scenario": "Rename the selected item to online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-013",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-014",
+      "category": "corrections",
+      "scenario": "Make that card read online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-015",
+      "category": "corrections",
+      "scenario": "Have this note say online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-016",
+      "category": "corrections",
+      "scenario": "Wait, change it to say online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-017",
+      "category": "corrections",
+      "scenario": "Turn this into online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-018",
+      "category": "corrections",
+      "scenario": "This one should read online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-019",
+      "category": "corrections",
+      "scenario": "Do not replace this with online orders.",
+      "passed": true
+    },
+    {
+      "id": "corrections-020",
+      "category": "corrections",
+      "scenario": "Replace this with online orders?",
+      "passed": true
+    },
+    {
+      "id": "visual-011",
+      "category": "visual",
+      "scenario": "Wireframe: Pastries, Basket",
+      "passed": true
+    },
+    {
+      "id": "visual-012",
+      "category": "visual",
+      "scenario": "Sketch screens: Pastries then Basket then Pickup slot",
+      "passed": true
+    },
+    {
+      "id": "visual-013",
+      "category": "visual",
+      "scenario": "Draw flow: Pastries, Basket, Pickup slot, Receipt",
+      "passed": true
+    },
+    {
+      "id": "visual-014",
+      "category": "visual",
+      "scenario": "Diagram flow: Pastries then Basket then Pickup slot then Receipt then Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-015",
+      "category": "visual",
+      "scenario": "Please wireframe: Pastries, Basket, Pickup slot, Receipt, Survey, Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-016",
+      "category": "visual",
+      "scenario": "Draw architecture: Bakery App then Bakery API then Bakery Database",
+      "passed": true
+    },
+    {
+      "id": "visual-017",
+      "category": "visual",
+      "scenario": "Draw architecture: Bakery Worker, Bakery Store",
+      "passed": true
+    },
+    {
+      "id": "visual-018",
+      "category": "visual",
+      "scenario": "Draw architecture: Bakery Browser then Bakery Server then Bakery Queue then Bakery DB",
+      "passed": true
+    },
+    {
+      "id": "visual-019",
+      "category": "visual",
+      "scenario": "Draw architecture: Bakery Client, Bakery Service, Bakery Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-020",
+      "category": "visual",
+      "scenario": "Draw architecture: Bakery Gateway then Bakery API then Bakery Worker then Bakery Database then Bakery Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-021",
+      "category": "messy",
+      "scenario": "  add   digital loans   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add digital loans'\n-   'digital loans'\n  ]\n"
+    },
+    {
+      "id": "messy-022",
+      "category": "messy",
+      "scenario": "Add a note for the digital loans",
+      "passed": true
+    },
+    {
+      "id": "messy-023",
+      "category": "messy",
+      "scenario": "please\tadd digital loans\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add digital loans'\n-   'digital loans'\n  ]\n"
+    },
+    {
+      "id": "messy-024",
+      "category": "messy",
+      "scenario": "well, maybe add digital loans after printed catalogs",
+      "passed": true
+    },
+    {
+      "id": "messy-025",
+      "category": "messy",
+      "scenario": "add printed catalogs, wait, scratch that, digital loans",
+      "passed": true
+    },
+    {
+      "id": "messy-026",
+      "category": "messy",
+      "scenario": "uh, should we keep printed catalogs or try digital loans?",
+      "passed": true
+    },
+    {
+      "id": "messy-027",
+      "category": "messy",
+      "scenario": "okay, add digital loans for the",
+      "passed": true
+    },
+    {
+      "id": "messy-028",
+      "category": "messy",
+      "scenario": "please don't add digital loans",
+      "passed": true
+    },
+    {
+      "id": "messy-029",
+      "category": "messy",
+      "scenario": "I guess printed catalogs might beat digital loans",
+      "passed": true
+    },
+    {
+      "id": "messy-030",
+      "category": "messy",
+      "scenario": "add digital loans, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-021",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-022",
+      "category": "corrections",
+      "scenario": "Rename the selected item to digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-023",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-024",
+      "category": "corrections",
+      "scenario": "Make that card read digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-025",
+      "category": "corrections",
+      "scenario": "Have this note say digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-026",
+      "category": "corrections",
+      "scenario": "Wait, change it to say digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-027",
+      "category": "corrections",
+      "scenario": "Turn this into digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-028",
+      "category": "corrections",
+      "scenario": "This one should read digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-029",
+      "category": "corrections",
+      "scenario": "Do not replace this with digital loans.",
+      "passed": true
+    },
+    {
+      "id": "corrections-030",
+      "category": "corrections",
+      "scenario": "Replace this with digital loans?",
+      "passed": true
+    },
+    {
+      "id": "visual-021",
+      "category": "visual",
+      "scenario": "Wireframe: Collection then Book details",
+      "passed": true
+    },
+    {
+      "id": "visual-022",
+      "category": "visual",
+      "scenario": "Sketch screens: Collection, Book details, Reader",
+      "passed": true
+    },
+    {
+      "id": "visual-023",
+      "category": "visual",
+      "scenario": "Draw flow: Collection then Book details then Reader then Return desk",
+      "passed": true
+    },
+    {
+      "id": "visual-024",
+      "category": "visual",
+      "scenario": "Diagram flow: Collection, Book details, Reader, Return desk, Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-025",
+      "category": "visual",
+      "scenario": "Please wireframe: Collection then Book details then Reader then Return desk then Survey then Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-026",
+      "category": "visual",
+      "scenario": "Draw architecture: Library App, Library API, Library Database",
+      "passed": true
+    },
+    {
+      "id": "visual-027",
+      "category": "visual",
+      "scenario": "Draw architecture: Library Worker then Library Store",
+      "passed": true
+    },
+    {
+      "id": "visual-028",
+      "category": "visual",
+      "scenario": "Draw architecture: Library Browser, Library Server, Library Queue, Library DB",
+      "passed": true
+    },
+    {
+      "id": "visual-029",
+      "category": "visual",
+      "scenario": "Draw architecture: Library Client then Library Service then Library Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-030",
+      "category": "visual",
+      "scenario": "Draw architecture: Library Gateway, Library API, Library Worker, Library Database, Library Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-031",
+      "category": "messy",
+      "scenario": "  add   monthly passes   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add monthly passes'\n-   'monthly passes'\n  ]\n"
+    },
+    {
+      "id": "messy-032",
+      "category": "messy",
+      "scenario": "Add a note for the monthly passes",
+      "passed": true
+    },
+    {
+      "id": "messy-033",
+      "category": "messy",
+      "scenario": "please\tadd monthly passes\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add monthly passes'\n-   'monthly passes'\n  ]\n"
+    },
+    {
+      "id": "messy-034",
+      "category": "messy",
+      "scenario": "well, maybe add monthly passes after paper tickets",
+      "passed": true
+    },
+    {
+      "id": "messy-035",
+      "category": "messy",
+      "scenario": "add paper tickets, wait, scratch that, monthly passes",
+      "passed": true
+    },
+    {
+      "id": "messy-036",
+      "category": "messy",
+      "scenario": "uh, should we keep paper tickets or try monthly passes?",
+      "passed": true
+    },
+    {
+      "id": "messy-037",
+      "category": "messy",
+      "scenario": "okay, add monthly passes for the",
+      "passed": true
+    },
+    {
+      "id": "messy-038",
+      "category": "messy",
+      "scenario": "please don't add monthly passes",
+      "passed": true
+    },
+    {
+      "id": "messy-039",
+      "category": "messy",
+      "scenario": "I guess paper tickets might beat monthly passes",
+      "passed": true
+    },
+    {
+      "id": "messy-040",
+      "category": "messy",
+      "scenario": "add monthly passes, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-031",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-032",
+      "category": "corrections",
+      "scenario": "Rename the selected item to monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-033",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-034",
+      "category": "corrections",
+      "scenario": "Make that card read monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-035",
+      "category": "corrections",
+      "scenario": "Have this note say monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-036",
+      "category": "corrections",
+      "scenario": "Wait, change it to say monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-037",
+      "category": "corrections",
+      "scenario": "Turn this into monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-038",
+      "category": "corrections",
+      "scenario": "This one should read monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-039",
+      "category": "corrections",
+      "scenario": "Do not replace this with monthly passes.",
+      "passed": true
+    },
+    {
+      "id": "corrections-040",
+      "category": "corrections",
+      "scenario": "Replace this with monthly passes?",
+      "passed": true
+    },
+    {
+      "id": "visual-031",
+      "category": "visual",
+      "scenario": "Wireframe: Routes, Timetable",
+      "passed": true
+    },
+    {
+      "id": "visual-032",
+      "category": "visual",
+      "scenario": "Sketch screens: Routes then Timetable then Fare options",
+      "passed": true
+    },
+    {
+      "id": "visual-033",
+      "category": "visual",
+      "scenario": "Draw flow: Routes, Timetable, Fare options, Wallet",
+      "passed": true
+    },
+    {
+      "id": "visual-034",
+      "category": "visual",
+      "scenario": "Diagram flow: Routes then Timetable then Fare options then Wallet then Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-035",
+      "category": "visual",
+      "scenario": "Please wireframe: Routes, Timetable, Fare options, Wallet, Survey, Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-036",
+      "category": "visual",
+      "scenario": "Draw architecture: Transit App then Transit API then Transit Database",
+      "passed": true
+    },
+    {
+      "id": "visual-037",
+      "category": "visual",
+      "scenario": "Draw architecture: Transit Worker, Transit Store",
+      "passed": true
+    },
+    {
+      "id": "visual-038",
+      "category": "visual",
+      "scenario": "Draw architecture: Transit Browser then Transit Server then Transit Queue then Transit DB",
+      "passed": true
+    },
+    {
+      "id": "visual-039",
+      "category": "visual",
+      "scenario": "Draw architecture: Transit Client, Transit Service, Transit Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-040",
+      "category": "visual",
+      "scenario": "Draw architecture: Transit Gateway then Transit API then Transit Worker then Transit Database then Transit Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-041",
+      "category": "messy",
+      "scenario": "  add   guided visits   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add guided visits'\n-   'guided visits'\n  ]\n"
+    },
+    {
+      "id": "messy-042",
+      "category": "messy",
+      "scenario": "Add a note for the guided visits",
+      "passed": true
+    },
+    {
+      "id": "messy-043",
+      "category": "messy",
+      "scenario": "please\tadd guided visits\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add guided visits'\n-   'guided visits'\n  ]\n"
+    },
+    {
+      "id": "messy-044",
+      "category": "messy",
+      "scenario": "well, maybe add guided visits after audio tours",
+      "passed": true
+    },
+    {
+      "id": "messy-045",
+      "category": "messy",
+      "scenario": "add audio tours, wait, scratch that, guided visits",
+      "passed": true
+    },
+    {
+      "id": "messy-046",
+      "category": "messy",
+      "scenario": "uh, should we keep audio tours or try guided visits?",
+      "passed": true
+    },
+    {
+      "id": "messy-047",
+      "category": "messy",
+      "scenario": "okay, add guided visits for the",
+      "passed": true
+    },
+    {
+      "id": "messy-048",
+      "category": "messy",
+      "scenario": "please don't add guided visits",
+      "passed": true
+    },
+    {
+      "id": "messy-049",
+      "category": "messy",
+      "scenario": "I guess audio tours might beat guided visits",
+      "passed": true
+    },
+    {
+      "id": "messy-050",
+      "category": "messy",
+      "scenario": "add guided visits, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-041",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-042",
+      "category": "corrections",
+      "scenario": "Rename the selected item to guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-043",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-044",
+      "category": "corrections",
+      "scenario": "Make that card read guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-045",
+      "category": "corrections",
+      "scenario": "Have this note say guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-046",
+      "category": "corrections",
+      "scenario": "Wait, change it to say guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-047",
+      "category": "corrections",
+      "scenario": "Turn this into guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-048",
+      "category": "corrections",
+      "scenario": "This one should read guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-049",
+      "category": "corrections",
+      "scenario": "Do not replace this with guided visits.",
+      "passed": true
+    },
+    {
+      "id": "corrections-050",
+      "category": "corrections",
+      "scenario": "Replace this with guided visits?",
+      "passed": true
+    },
+    {
+      "id": "visual-041",
+      "category": "visual",
+      "scenario": "Wireframe: Exhibits then Artist profile",
+      "passed": true
+    },
+    {
+      "id": "visual-042",
+      "category": "visual",
+      "scenario": "Sketch screens: Exhibits, Artist profile, Tour slots",
+      "passed": true
+    },
+    {
+      "id": "visual-043",
+      "category": "visual",
+      "scenario": "Draw flow: Exhibits then Artist profile then Tour slots then Reservation",
+      "passed": true
+    },
+    {
+      "id": "visual-044",
+      "category": "visual",
+      "scenario": "Diagram flow: Exhibits, Artist profile, Tour slots, Reservation, Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-045",
+      "category": "visual",
+      "scenario": "Please wireframe: Exhibits then Artist profile then Tour slots then Reservation then Survey then Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-046",
+      "category": "visual",
+      "scenario": "Draw architecture: Gallery App, Gallery API, Gallery Database",
+      "passed": true
+    },
+    {
+      "id": "visual-047",
+      "category": "visual",
+      "scenario": "Draw architecture: Gallery Worker then Gallery Store",
+      "passed": true
+    },
+    {
+      "id": "visual-048",
+      "category": "visual",
+      "scenario": "Draw architecture: Gallery Browser, Gallery Server, Gallery Queue, Gallery DB",
+      "passed": true
+    },
+    {
+      "id": "visual-049",
+      "category": "visual",
+      "scenario": "Draw architecture: Gallery Client then Gallery Service then Gallery Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-050",
+      "category": "visual",
+      "scenario": "Draw architecture: Gallery Gateway, Gallery API, Gallery Worker, Gallery Database, Gallery Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-051",
+      "category": "messy",
+      "scenario": "  add   peer reviews   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add peer reviews'\n-   'peer reviews'\n  ]\n"
+    },
+    {
+      "id": "messy-052",
+      "category": "messy",
+      "scenario": "Add a note for the peer reviews",
+      "passed": true
+    },
+    {
+      "id": "messy-053",
+      "category": "messy",
+      "scenario": "please\tadd peer reviews\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add peer reviews'\n-   'peer reviews'\n  ]\n"
+    },
+    {
+      "id": "messy-054",
+      "category": "messy",
+      "scenario": "well, maybe add peer reviews after weekly exams",
+      "passed": true
+    },
+    {
+      "id": "messy-055",
+      "category": "messy",
+      "scenario": "add weekly exams, wait, scratch that, peer reviews",
+      "passed": true
+    },
+    {
+      "id": "messy-056",
+      "category": "messy",
+      "scenario": "uh, should we keep weekly exams or try peer reviews?",
+      "passed": true
+    },
+    {
+      "id": "messy-057",
+      "category": "messy",
+      "scenario": "okay, add peer reviews for the",
+      "passed": true
+    },
+    {
+      "id": "messy-058",
+      "category": "messy",
+      "scenario": "please don't add peer reviews",
+      "passed": true
+    },
+    {
+      "id": "messy-059",
+      "category": "messy",
+      "scenario": "I guess weekly exams might beat peer reviews",
+      "passed": true
+    },
+    {
+      "id": "messy-060",
+      "category": "messy",
+      "scenario": "add peer reviews, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-051",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-052",
+      "category": "corrections",
+      "scenario": "Rename the selected item to peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-053",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-054",
+      "category": "corrections",
+      "scenario": "Make that card read peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-055",
+      "category": "corrections",
+      "scenario": "Have this note say peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-056",
+      "category": "corrections",
+      "scenario": "Wait, change it to say peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-057",
+      "category": "corrections",
+      "scenario": "Turn this into peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-058",
+      "category": "corrections",
+      "scenario": "This one should read peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-059",
+      "category": "corrections",
+      "scenario": "Do not replace this with peer reviews.",
+      "passed": true
+    },
+    {
+      "id": "corrections-060",
+      "category": "corrections",
+      "scenario": "Replace this with peer reviews?",
+      "passed": true
+    },
+    {
+      "id": "visual-051",
+      "category": "visual",
+      "scenario": "Wireframe: Classroom, Assignment",
+      "passed": true
+    },
+    {
+      "id": "visual-052",
+      "category": "visual",
+      "scenario": "Sketch screens: Classroom then Assignment then Submission",
+      "passed": true
+    },
+    {
+      "id": "visual-053",
+      "category": "visual",
+      "scenario": "Draw flow: Classroom, Assignment, Submission, Feedback",
+      "passed": true
+    },
+    {
+      "id": "visual-054",
+      "category": "visual",
+      "scenario": "Diagram flow: Classroom then Assignment then Submission then Feedback then Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-055",
+      "category": "visual",
+      "scenario": "Please wireframe: Classroom, Assignment, Submission, Feedback, Survey, Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-056",
+      "category": "visual",
+      "scenario": "Draw architecture: School App then School API then School Database",
+      "passed": true
+    },
+    {
+      "id": "visual-057",
+      "category": "visual",
+      "scenario": "Draw architecture: School Worker, School Store",
+      "passed": true
+    },
+    {
+      "id": "visual-058",
+      "category": "visual",
+      "scenario": "Draw architecture: School Browser then School Server then School Queue then School DB",
+      "passed": true
+    },
+    {
+      "id": "visual-059",
+      "category": "visual",
+      "scenario": "Draw architecture: School Client, School Service, School Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-060",
+      "category": "visual",
+      "scenario": "Draw architecture: School Gateway then School API then School Worker then School Database then School Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-061",
+      "category": "messy",
+      "scenario": "  add   yield forecasts   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add yield forecasts'\n-   'yield forecasts'\n  ]\n"
+    },
+    {
+      "id": "messy-062",
+      "category": "messy",
+      "scenario": "Add a note for the yield forecasts",
+      "passed": true
+    },
+    {
+      "id": "messy-063",
+      "category": "messy",
+      "scenario": "please\tadd yield forecasts\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add yield forecasts'\n-   'yield forecasts'\n  ]\n"
+    },
+    {
+      "id": "messy-064",
+      "category": "messy",
+      "scenario": "well, maybe add yield forecasts after manual counts",
+      "passed": true
+    },
+    {
+      "id": "messy-065",
+      "category": "messy",
+      "scenario": "add manual counts, wait, scratch that, yield forecasts",
+      "passed": true
+    },
+    {
+      "id": "messy-066",
+      "category": "messy",
+      "scenario": "uh, should we keep manual counts or try yield forecasts?",
+      "passed": true
+    },
+    {
+      "id": "messy-067",
+      "category": "messy",
+      "scenario": "okay, add yield forecasts for the",
+      "passed": true
+    },
+    {
+      "id": "messy-068",
+      "category": "messy",
+      "scenario": "please don't add yield forecasts",
+      "passed": true
+    },
+    {
+      "id": "messy-069",
+      "category": "messy",
+      "scenario": "I guess manual counts might beat yield forecasts",
+      "passed": true
+    },
+    {
+      "id": "messy-070",
+      "category": "messy",
+      "scenario": "add yield forecasts, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-061",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-062",
+      "category": "corrections",
+      "scenario": "Rename the selected item to yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-063",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-064",
+      "category": "corrections",
+      "scenario": "Make that card read yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-065",
+      "category": "corrections",
+      "scenario": "Have this note say yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-066",
+      "category": "corrections",
+      "scenario": "Wait, change it to say yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-067",
+      "category": "corrections",
+      "scenario": "Turn this into yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-068",
+      "category": "corrections",
+      "scenario": "This one should read yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-069",
+      "category": "corrections",
+      "scenario": "Do not replace this with yield forecasts.",
+      "passed": true
+    },
+    {
+      "id": "corrections-070",
+      "category": "corrections",
+      "scenario": "Replace this with yield forecasts?",
+      "passed": true
+    },
+    {
+      "id": "visual-061",
+      "category": "visual",
+      "scenario": "Wireframe: Plots then Crop details",
+      "passed": true
+    },
+    {
+      "id": "visual-062",
+      "category": "visual",
+      "scenario": "Sketch screens: Plots, Crop details, Harvest",
+      "passed": true
+    },
+    {
+      "id": "visual-063",
+      "category": "visual",
+      "scenario": "Draw flow: Plots then Crop details then Harvest then Inventory",
+      "passed": true
+    },
+    {
+      "id": "visual-064",
+      "category": "visual",
+      "scenario": "Diagram flow: Plots, Crop details, Harvest, Inventory, Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-065",
+      "category": "visual",
+      "scenario": "Please wireframe: Plots then Crop details then Harvest then Inventory then Survey then Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-066",
+      "category": "visual",
+      "scenario": "Draw architecture: Farm App, Farm API, Farm Database",
+      "passed": true
+    },
+    {
+      "id": "visual-067",
+      "category": "visual",
+      "scenario": "Draw architecture: Farm Worker then Farm Store",
+      "passed": true
+    },
+    {
+      "id": "visual-068",
+      "category": "visual",
+      "scenario": "Draw architecture: Farm Browser, Farm Server, Farm Queue, Farm DB",
+      "passed": true
+    },
+    {
+      "id": "visual-069",
+      "category": "visual",
+      "scenario": "Draw architecture: Farm Client then Farm Service then Farm Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-070",
+      "category": "visual",
+      "scenario": "Draw architecture: Farm Gateway, Farm API, Farm Worker, Farm Database, Farm Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-071",
+      "category": "messy",
+      "scenario": "  add   reserved seating   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add reserved seating'\n-   'reserved seating'\n  ]\n"
+    },
+    {
+      "id": "messy-072",
+      "category": "messy",
+      "scenario": "Add a note for the reserved seating",
+      "passed": true
+    },
+    {
+      "id": "messy-073",
+      "category": "messy",
+      "scenario": "please\tadd reserved seating\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add reserved seating'\n-   'reserved seating'\n  ]\n"
+    },
+    {
+      "id": "messy-074",
+      "category": "messy",
+      "scenario": "well, maybe add reserved seating after general admission",
+      "passed": true
+    },
+    {
+      "id": "messy-075",
+      "category": "messy",
+      "scenario": "add general admission, wait, scratch that, reserved seating",
+      "passed": true
+    },
+    {
+      "id": "messy-076",
+      "category": "messy",
+      "scenario": "uh, should we keep general admission or try reserved seating?",
+      "passed": true
+    },
+    {
+      "id": "messy-077",
+      "category": "messy",
+      "scenario": "okay, add reserved seating for the",
+      "passed": true
+    },
+    {
+      "id": "messy-078",
+      "category": "messy",
+      "scenario": "please don't add reserved seating",
+      "passed": true
+    },
+    {
+      "id": "messy-079",
+      "category": "messy",
+      "scenario": "I guess general admission might beat reserved seating",
+      "passed": true
+    },
+    {
+      "id": "messy-080",
+      "category": "messy",
+      "scenario": "add reserved seating, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-071",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-072",
+      "category": "corrections",
+      "scenario": "Rename the selected item to reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-073",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-074",
+      "category": "corrections",
+      "scenario": "Make that card read reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-075",
+      "category": "corrections",
+      "scenario": "Have this note say reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-076",
+      "category": "corrections",
+      "scenario": "Wait, change it to say reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-077",
+      "category": "corrections",
+      "scenario": "Turn this into reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-078",
+      "category": "corrections",
+      "scenario": "This one should read reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-079",
+      "category": "corrections",
+      "scenario": "Do not replace this with reserved seating.",
+      "passed": true
+    },
+    {
+      "id": "corrections-080",
+      "category": "corrections",
+      "scenario": "Replace this with reserved seating?",
+      "passed": true
+    },
+    {
+      "id": "visual-071",
+      "category": "visual",
+      "scenario": "Wireframe: Shows, Seat map",
+      "passed": true
+    },
+    {
+      "id": "visual-072",
+      "category": "visual",
+      "scenario": "Sketch screens: Shows then Seat map then Tickets",
+      "passed": true
+    },
+    {
+      "id": "visual-073",
+      "category": "visual",
+      "scenario": "Draw flow: Shows, Seat map, Tickets, Confirmation",
+      "passed": true
+    },
+    {
+      "id": "visual-074",
+      "category": "visual",
+      "scenario": "Diagram flow: Shows then Seat map then Tickets then Confirmation then Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-075",
+      "category": "visual",
+      "scenario": "Please wireframe: Shows, Seat map, Tickets, Confirmation, Survey, Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-076",
+      "category": "visual",
+      "scenario": "Draw architecture: Theater App then Theater API then Theater Database",
+      "passed": true
+    },
+    {
+      "id": "visual-077",
+      "category": "visual",
+      "scenario": "Draw architecture: Theater Worker, Theater Store",
+      "passed": true
+    },
+    {
+      "id": "visual-078",
+      "category": "visual",
+      "scenario": "Draw architecture: Theater Browser then Theater Server then Theater Queue then Theater DB",
+      "passed": true
+    },
+    {
+      "id": "visual-079",
+      "category": "visual",
+      "scenario": "Draw architecture: Theater Client, Theater Service, Theater Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-080",
+      "category": "visual",
+      "scenario": "Draw architecture: Theater Gateway then Theater API then Theater Worker then Theater Database then Theater Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-081",
+      "category": "messy",
+      "scenario": "  add   version history   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add version history'\n-   'version history'\n  ]\n"
+    },
+    {
+      "id": "messy-082",
+      "category": "messy",
+      "scenario": "Add a note for the version history",
+      "passed": true
+    },
+    {
+      "id": "messy-083",
+      "category": "messy",
+      "scenario": "please\tadd version history\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add version history'\n-   'version history'\n  ]\n"
+    },
+    {
+      "id": "messy-084",
+      "category": "messy",
+      "scenario": "well, maybe add version history after shared folders",
+      "passed": true
+    },
+    {
+      "id": "messy-085",
+      "category": "messy",
+      "scenario": "add shared folders, wait, scratch that, version history",
+      "passed": true
+    },
+    {
+      "id": "messy-086",
+      "category": "messy",
+      "scenario": "uh, should we keep shared folders or try version history?",
+      "passed": true
+    },
+    {
+      "id": "messy-087",
+      "category": "messy",
+      "scenario": "okay, add version history for the",
+      "passed": true
+    },
+    {
+      "id": "messy-088",
+      "category": "messy",
+      "scenario": "please don't add version history",
+      "passed": true
+    },
+    {
+      "id": "messy-089",
+      "category": "messy",
+      "scenario": "I guess shared folders might beat version history",
+      "passed": true
+    },
+    {
+      "id": "messy-090",
+      "category": "messy",
+      "scenario": "add version history, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-081",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-082",
+      "category": "corrections",
+      "scenario": "Rename the selected item to version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-083",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-084",
+      "category": "corrections",
+      "scenario": "Make that card read version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-085",
+      "category": "corrections",
+      "scenario": "Have this note say version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-086",
+      "category": "corrections",
+      "scenario": "Wait, change it to say version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-087",
+      "category": "corrections",
+      "scenario": "Turn this into version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-088",
+      "category": "corrections",
+      "scenario": "This one should read version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-089",
+      "category": "corrections",
+      "scenario": "Do not replace this with version history.",
+      "passed": true
+    },
+    {
+      "id": "corrections-090",
+      "category": "corrections",
+      "scenario": "Replace this with version history?",
+      "passed": true
+    },
+    {
+      "id": "visual-081",
+      "category": "visual",
+      "scenario": "Wireframe: Projects then Editor",
+      "passed": true
+    },
+    {
+      "id": "visual-082",
+      "category": "visual",
+      "scenario": "Sketch screens: Projects, Editor, Revisions",
+      "passed": true
+    },
+    {
+      "id": "visual-083",
+      "category": "visual",
+      "scenario": "Draw flow: Projects then Editor then Revisions then Publication",
+      "passed": true
+    },
+    {
+      "id": "visual-084",
+      "category": "visual",
+      "scenario": "Diagram flow: Projects, Editor, Revisions, Publication, Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-085",
+      "category": "visual",
+      "scenario": "Please wireframe: Projects then Editor then Revisions then Publication then Survey then Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-086",
+      "category": "visual",
+      "scenario": "Draw architecture: Studio App, Studio API, Studio Database",
+      "passed": true
+    },
+    {
+      "id": "visual-087",
+      "category": "visual",
+      "scenario": "Draw architecture: Studio Worker then Studio Store",
+      "passed": true
+    },
+    {
+      "id": "visual-088",
+      "category": "visual",
+      "scenario": "Draw architecture: Studio Browser, Studio Server, Studio Queue, Studio DB",
+      "passed": true
+    },
+    {
+      "id": "visual-089",
+      "category": "visual",
+      "scenario": "Draw architecture: Studio Client then Studio Service then Studio Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-090",
+      "category": "visual",
+      "scenario": "Draw architecture: Studio Gateway, Studio API, Studio Worker, Studio Database, Studio Archive",
+      "passed": true
+    },
+    {
+      "id": "messy-091",
+      "category": "messy",
+      "scenario": "  add   adoption forms   ",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add adoption forms'\n-   'adoption forms'\n  ]\n"
+    },
+    {
+      "id": "messy-092",
+      "category": "messy",
+      "scenario": "Add a note for the adoption forms",
+      "passed": true
+    },
+    {
+      "id": "messy-093",
+      "category": "messy",
+      "scenario": "please\tadd adoption forms\n",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   'add adoption forms'\n-   'adoption forms'\n  ]\n"
+    },
+    {
+      "id": "messy-094",
+      "category": "messy",
+      "scenario": "well, maybe add adoption forms after phone interviews",
+      "passed": true
+    },
+    {
+      "id": "messy-095",
+      "category": "messy",
+      "scenario": "add phone interviews, wait, scratch that, adoption forms",
+      "passed": true
+    },
+    {
+      "id": "messy-096",
+      "category": "messy",
+      "scenario": "uh, should we keep phone interviews or try adoption forms?",
+      "passed": true
+    },
+    {
+      "id": "messy-097",
+      "category": "messy",
+      "scenario": "okay, add adoption forms for the",
+      "passed": true
+    },
+    {
+      "id": "messy-098",
+      "category": "messy",
+      "scenario": "please don't add adoption forms",
+      "passed": true
+    },
+    {
+      "id": "messy-099",
+      "category": "messy",
+      "scenario": "I guess phone interviews might beat adoption forms",
+      "passed": true
+    },
+    {
+      "id": "messy-100",
+      "category": "messy",
+      "scenario": "add adoption forms, sorry, undo",
+      "passed": true
+    },
+    {
+      "id": "corrections-091",
+      "category": "corrections",
+      "scenario": "Um, actually replace this with adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-092",
+      "category": "corrections",
+      "scenario": "Rename the selected item to adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-093",
+      "category": "corrections",
+      "scenario": "Sorry, swap it for adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-094",
+      "category": "corrections",
+      "scenario": "Make that card read adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-095",
+      "category": "corrections",
+      "scenario": "Have this note say adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-096",
+      "category": "corrections",
+      "scenario": "Wait, change it to say adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-097",
+      "category": "corrections",
+      "scenario": "Turn this into adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-098",
+      "category": "corrections",
+      "scenario": "This one should read adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-099",
+      "category": "corrections",
+      "scenario": "Do not replace this with adoption forms.",
+      "passed": true
+    },
+    {
+      "id": "corrections-100",
+      "category": "corrections",
+      "scenario": "Replace this with adoption forms?",
+      "passed": true
+    },
+    {
+      "id": "visual-091",
+      "category": "visual",
+      "scenario": "Wireframe: Animals, Pet profile",
+      "passed": true
+    },
+    {
+      "id": "visual-092",
+      "category": "visual",
+      "scenario": "Sketch screens: Animals then Pet profile then Application",
+      "passed": true
+    },
+    {
+      "id": "visual-093",
+      "category": "visual",
+      "scenario": "Draw flow: Animals, Pet profile, Application, Home visit",
+      "passed": true
+    },
+    {
+      "id": "visual-094",
+      "category": "visual",
+      "scenario": "Diagram flow: Animals then Pet profile then Application then Home visit then Survey",
+      "passed": true
+    },
+    {
+      "id": "visual-095",
+      "category": "visual",
+      "scenario": "Please wireframe: Animals, Pet profile, Application, Home visit, Survey, Dashboard",
+      "passed": true
+    },
+    {
+      "id": "visual-096",
+      "category": "visual",
+      "scenario": "Draw architecture: Shelter App then Shelter API then Shelter Database",
+      "passed": true
+    },
+    {
+      "id": "visual-097",
+      "category": "visual",
+      "scenario": "Draw architecture: Shelter Worker, Shelter Store",
+      "passed": true
+    },
+    {
+      "id": "visual-098",
+      "category": "visual",
+      "scenario": "Draw architecture: Shelter Browser then Shelter Server then Shelter Queue then Shelter DB",
+      "passed": true
+    },
+    {
+      "id": "visual-099",
+      "category": "visual",
+      "scenario": "Draw architecture: Shelter Client, Shelter Service, Shelter Cache",
+      "passed": true
+    },
+    {
+      "id": "visual-100",
+      "category": "visual",
+      "scenario": "Draw architecture: Shelter Gateway then Shelter API then Shelter Worker then Shelter Database then Shelter Archive",
+      "passed": true
+    },
+    {
+      "id": "memory-001",
+      "category": "memory",
+      "scenario": "synonym: offline / airplane mode",
+      "passed": true
+    },
+    {
+      "id": "memory-002",
+      "category": "memory",
+      "scenario": "selection: offline / airplane mode",
+      "passed": true
+    },
+    {
+      "id": "memory-003",
+      "category": "memory",
+      "scenario": "recent: offline / airplane mode",
+      "passed": true
+    },
+    {
+      "id": "memory-004",
+      "category": "memory",
+      "scenario": "stale: offline / airplane mode",
+      "passed": true
+    },
+    {
+      "id": "memory-005",
+      "category": "memory",
+      "scenario": "neighbor: offline / airplane mode",
+      "passed": true
+    },
+    {
+      "id": "memory-006",
+      "category": "memory",
+      "scenario": "synonym: login / sign in",
+      "passed": true
+    },
+    {
+      "id": "memory-007",
+      "category": "memory",
+      "scenario": "selection: login / sign in",
+      "passed": true
+    },
+    {
+      "id": "memory-008",
+      "category": "memory",
+      "scenario": "recent: login / sign in",
+      "passed": true
+    },
+    {
+      "id": "memory-009",
+      "category": "memory",
+      "scenario": "stale: login / sign in",
+      "passed": true
+    },
+    {
+      "id": "memory-010",
+      "category": "memory",
+      "scenario": "neighbor: login / sign in",
+      "passed": true
+    },
+    {
+      "id": "memory-011",
+      "category": "memory",
+      "scenario": "synonym: registration / signup",
+      "passed": true
+    },
+    {
+      "id": "memory-012",
+      "category": "memory",
+      "scenario": "selection: registration / signup",
+      "passed": true
+    },
+    {
+      "id": "memory-013",
+      "category": "memory",
+      "scenario": "recent: registration / signup",
+      "passed": true
+    },
+    {
+      "id": "memory-014",
+      "category": "memory",
+      "scenario": "stale: registration / signup",
+      "passed": true
+    },
+    {
+      "id": "memory-015",
+      "category": "memory",
+      "scenario": "neighbor: registration / signup",
+      "passed": true
+    },
+    {
+      "id": "memory-016",
+      "category": "memory",
+      "scenario": "synonym: billing / checkout",
+      "passed": true
+    },
+    {
+      "id": "memory-017",
+      "category": "memory",
+      "scenario": "selection: billing / checkout",
+      "passed": true
+    },
+    {
+      "id": "memory-018",
+      "category": "memory",
+      "scenario": "recent: billing / checkout",
+      "passed": true
+    },
+    {
+      "id": "memory-019",
+      "category": "memory",
+      "scenario": "stale: billing / checkout",
+      "passed": true
+    },
+    {
+      "id": "memory-020",
+      "category": "memory",
+      "scenario": "neighbor: billing / checkout",
+      "passed": true
+    },
+    {
+      "id": "memory-021",
+      "category": "memory",
+      "scenario": "synonym: alerts / notifications",
+      "passed": true
+    },
+    {
+      "id": "memory-022",
+      "category": "memory",
+      "scenario": "selection: alerts / notifications",
+      "passed": true
+    },
+    {
+      "id": "memory-023",
+      "category": "memory",
+      "scenario": "recent: alerts / notifications",
+      "passed": true
+    },
+    {
+      "id": "memory-024",
+      "category": "memory",
+      "scenario": "stale: alerts / notifications",
+      "passed": true
+    },
+    {
+      "id": "memory-025",
+      "category": "memory",
+      "scenario": "neighbor: alerts / notifications",
+      "passed": true
+    },
+    {
+      "id": "memory-026",
+      "category": "memory",
+      "scenario": "synonym: delete / erasure",
+      "passed": true
+    },
+    {
+      "id": "memory-027",
+      "category": "memory",
+      "scenario": "selection: delete / erasure",
+      "passed": true
+    },
+    {
+      "id": "memory-028",
+      "category": "memory",
+      "scenario": "recent: delete / erasure",
+      "passed": true
+    },
+    {
+      "id": "memory-029",
+      "category": "memory",
+      "scenario": "stale: delete / erasure",
+      "passed": true
+    },
+    {
+      "id": "memory-030",
+      "category": "memory",
+      "scenario": "neighbor: delete / erasure",
+      "passed": true
+    },
+    {
+      "id": "memory-031",
+      "category": "memory",
+      "scenario": "synonym: privacy / anonymous",
+      "passed": true
+    },
+    {
+      "id": "memory-032",
+      "category": "memory",
+      "scenario": "selection: privacy / anonymous",
+      "passed": true
+    },
+    {
+      "id": "memory-033",
+      "category": "memory",
+      "scenario": "recent: privacy / anonymous",
+      "passed": true
+    },
+    {
+      "id": "memory-034",
+      "category": "memory",
+      "scenario": "stale: privacy / anonymous",
+      "passed": true
+    },
+    {
+      "id": "memory-035",
+      "category": "memory",
+      "scenario": "neighbor: privacy / anonymous",
+      "passed": true
+    },
+    {
+      "id": "memory-036",
+      "category": "memory",
+      "scenario": "synonym: encryption / security",
+      "passed": true
+    },
+    {
+      "id": "memory-037",
+      "category": "memory",
+      "scenario": "selection: encryption / security",
+      "passed": true
+    },
+    {
+      "id": "memory-038",
+      "category": "memory",
+      "scenario": "recent: encryption / security",
+      "passed": true
+    },
+    {
+      "id": "memory-039",
+      "category": "memory",
+      "scenario": "stale: encryption / security",
+      "passed": true
+    },
+    {
+      "id": "memory-040",
+      "category": "memory",
+      "scenario": "neighbor: encryption / security",
+      "passed": true
+    },
+    {
+      "id": "memory-041",
+      "category": "memory",
+      "scenario": "synonym: speed / latency",
+      "passed": true
+    },
+    {
+      "id": "memory-042",
+      "category": "memory",
+      "scenario": "selection: speed / latency",
+      "passed": true
+    },
+    {
+      "id": "memory-043",
+      "category": "memory",
+      "scenario": "recent: speed / latency",
+      "passed": true
+    },
+    {
+      "id": "memory-044",
+      "category": "memory",
+      "scenario": "stale: speed / latency",
+      "passed": true
+    },
+    {
+      "id": "memory-045",
+      "category": "memory",
+      "scenario": "neighbor: speed / latency",
+      "passed": true
+    },
+    {
+      "id": "memory-046",
+      "category": "memory",
+      "scenario": "synonym: budget / pricing",
+      "passed": true
+    },
+    {
+      "id": "memory-047",
+      "category": "memory",
+      "scenario": "selection: budget / pricing",
+      "passed": true
+    },
+    {
+      "id": "memory-048",
+      "category": "memory",
+      "scenario": "recent: budget / pricing",
+      "passed": true
+    },
+    {
+      "id": "memory-049",
+      "category": "memory",
+      "scenario": "stale: budget / pricing",
+      "passed": true
+    },
+    {
+      "id": "memory-050",
+      "category": "memory",
+      "scenario": "neighbor: budget / pricing",
+      "passed": true
+    },
+    {
+      "id": "memory-051",
+      "category": "memory",
+      "scenario": "synonym: mobile / phones",
+      "passed": true
+    },
+    {
+      "id": "memory-052",
+      "category": "memory",
+      "scenario": "selection: mobile / phones",
+      "passed": true
+    },
+    {
+      "id": "memory-053",
+      "category": "memory",
+      "scenario": "recent: mobile / phones",
+      "passed": true
+    },
+    {
+      "id": "memory-054",
+      "category": "memory",
+      "scenario": "stale: mobile / phones",
+      "passed": true
+    },
+    {
+      "id": "memory-055",
+      "category": "memory",
+      "scenario": "neighbor: mobile / phones",
+      "passed": true
+    },
+    {
+      "id": "memory-056",
+      "category": "memory",
+      "scenario": "synonym: accessibility / screen readers",
+      "passed": true
+    },
+    {
+      "id": "memory-057",
+      "category": "memory",
+      "scenario": "selection: accessibility / screen readers",
+      "passed": true
+    },
+    {
+      "id": "memory-058",
+      "category": "memory",
+      "scenario": "recent: accessibility / screen readers",
+      "passed": true
+    },
+    {
+      "id": "memory-059",
+      "category": "memory",
+      "scenario": "stale: accessibility / screen readers",
+      "passed": true
+    },
+    {
+      "id": "memory-060",
+      "category": "memory",
+      "scenario": "neighbor: accessibility / screen readers",
+      "passed": true
+    },
+    {
+      "id": "memory-061",
+      "category": "memory",
+      "scenario": "synonym: search / filters",
+      "passed": true
+    },
+    {
+      "id": "memory-062",
+      "category": "memory",
+      "scenario": "selection: search / filters",
+      "passed": true
+    },
+    {
+      "id": "memory-063",
+      "category": "memory",
+      "scenario": "recent: search / filters",
+      "passed": true
+    },
+    {
+      "id": "memory-064",
+      "category": "memory",
+      "scenario": "stale: search / filters",
+      "passed": true
+    },
+    {
+      "id": "memory-065",
+      "category": "memory",
+      "scenario": "neighbor: search / filters",
+      "passed": true
+    },
+    {
+      "id": "memory-066",
+      "category": "memory",
+      "scenario": "synonym: sync / backups",
+      "passed": true
+    },
+    {
+      "id": "memory-067",
+      "category": "memory",
+      "scenario": "selection: sync / backups",
+      "passed": true
+    },
+    {
+      "id": "memory-068",
+      "category": "memory",
+      "scenario": "recent: sync / backups",
+      "passed": true
+    },
+    {
+      "id": "memory-069",
+      "category": "memory",
+      "scenario": "stale: sync / backups",
+      "passed": true
+    },
+    {
+      "id": "memory-070",
+      "category": "memory",
+      "scenario": "neighbor: sync / backups",
+      "passed": true
+    },
+    {
+      "id": "memory-071",
+      "category": "memory",
+      "scenario": "synonym: onboarding / tutorials",
+      "passed": true
+    },
+    {
+      "id": "memory-072",
+      "category": "memory",
+      "scenario": "selection: onboarding / tutorials",
+      "passed": true
+    },
+    {
+      "id": "memory-073",
+      "category": "memory",
+      "scenario": "recent: onboarding / tutorials",
+      "passed": true
+    },
+    {
+      "id": "memory-074",
+      "category": "memory",
+      "scenario": "stale: onboarding / tutorials",
+      "passed": true
+    },
+    {
+      "id": "memory-075",
+      "category": "memory",
+      "scenario": "neighbor: onboarding / tutorials",
+      "passed": true
+    },
+    {
+      "id": "memory-076",
+      "category": "memory",
+      "scenario": "synonym: errors / crashes",
+      "passed": true
+    },
+    {
+      "id": "memory-077",
+      "category": "memory",
+      "scenario": "selection: errors / crashes",
+      "passed": true
+    },
+    {
+      "id": "memory-078",
+      "category": "memory",
+      "scenario": "recent: errors / crashes",
+      "passed": true
+    },
+    {
+      "id": "memory-079",
+      "category": "memory",
+      "scenario": "stale: errors / crashes",
+      "passed": true
+    },
+    {
+      "id": "memory-080",
+      "category": "memory",
+      "scenario": "neighbor: errors / crashes",
+      "passed": true
+    },
+    {
+      "id": "memory-081",
+      "category": "memory",
+      "scenario": "synonym: keyboard / hotkeys",
+      "passed": true
+    },
+    {
+      "id": "memory-082",
+      "category": "memory",
+      "scenario": "selection: keyboard / hotkeys",
+      "passed": true
+    },
+    {
+      "id": "memory-083",
+      "category": "memory",
+      "scenario": "recent: keyboard / hotkeys",
+      "passed": true
+    },
+    {
+      "id": "memory-084",
+      "category": "memory",
+      "scenario": "stale: keyboard / hotkeys",
+      "passed": true
+    },
+    {
+      "id": "memory-085",
+      "category": "memory",
+      "scenario": "neighbor: keyboard / hotkeys",
+      "passed": true
+    },
+    {
+      "id": "memory-086",
+      "category": "memory",
+      "scenario": "synonym: sharing / collaboration",
+      "passed": true
+    },
+    {
+      "id": "memory-087",
+      "category": "memory",
+      "scenario": "selection: sharing / collaboration",
+      "passed": true
+    },
+    {
+      "id": "memory-088",
+      "category": "memory",
+      "scenario": "recent: sharing / collaboration",
+      "passed": true
+    },
+    {
+      "id": "memory-089",
+      "category": "memory",
+      "scenario": "stale: sharing / collaboration",
+      "passed": true
+    },
+    {
+      "id": "memory-090",
+      "category": "memory",
+      "scenario": "neighbor: sharing / collaboration",
+      "passed": true
+    },
+    {
+      "id": "memory-091",
+      "category": "memory",
+      "scenario": "synonym: exports / downloads",
+      "passed": true
+    },
+    {
+      "id": "memory-092",
+      "category": "memory",
+      "scenario": "selection: exports / downloads",
+      "passed": true
+    },
+    {
+      "id": "memory-093",
+      "category": "memory",
+      "scenario": "recent: exports / downloads",
+      "passed": true
+    },
+    {
+      "id": "memory-094",
+      "category": "memory",
+      "scenario": "stale: exports / downloads",
+      "passed": true
+    },
+    {
+      "id": "memory-095",
+      "category": "memory",
+      "scenario": "neighbor: exports / downloads",
+      "passed": true
+    },
+    {
+      "id": "memory-096",
+      "category": "memory",
+      "scenario": "synonym: dictation / speech",
+      "passed": true
+    },
+    {
+      "id": "memory-097",
+      "category": "memory",
+      "scenario": "selection: dictation / speech",
+      "passed": true
+    },
+    {
+      "id": "memory-098",
+      "category": "memory",
+      "scenario": "recent: dictation / speech",
+      "passed": true
+    },
+    {
+      "id": "memory-099",
+      "category": "memory",
+      "scenario": "stale: dictation / speech",
+      "passed": true
+    },
+    {
+      "id": "memory-100",
+      "category": "memory",
+      "scenario": "neighbor: dictation / speech",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-001",
+      "category": "ambiguousRefs",
+      "scenario": "Remove it",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-002",
+      "category": "ambiguousRefs",
+      "scenario": "Rename that one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-003",
+      "category": "ambiguousRefs",
+      "scenario": "Move this",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-004",
+      "category": "ambiguousRefs",
+      "scenario": "Link them",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-005",
+      "category": "ambiguousRefs",
+      "scenario": "Reject those",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-006",
+      "category": "ambiguousRefs",
+      "scenario": "Edit that card",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-007",
+      "category": "ambiguousRefs",
+      "scenario": "Change its color",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-008",
+      "category": "ambiguousRefs",
+      "scenario": "Drop these",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-009",
+      "category": "ambiguousRefs",
+      "scenario": "Defer the other one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-010",
+      "category": "ambiguousRefs",
+      "scenario": "Hide the selected items",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-011",
+      "category": "ambiguousRefs",
+      "scenario": "Rename the first one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-012",
+      "category": "ambiguousRefs",
+      "scenario": "Replace it",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-013",
+      "category": "ambiguousRefs",
+      "scenario": "Remove that node",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-014",
+      "category": "ambiguousRefs",
+      "scenario": "Move the left one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-015",
+      "category": "ambiguousRefs",
+      "scenario": "Edit this",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-016",
+      "category": "ambiguousRefs",
+      "scenario": "Reject the last one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-017",
+      "category": "ambiguousRefs",
+      "scenario": "Change its title",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-018",
+      "category": "ambiguousRefs",
+      "scenario": "Shorten the other one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-019",
+      "category": "ambiguousRefs",
+      "scenario": "Keep that one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-020",
+      "category": "ambiguousRefs",
+      "scenario": "Use the second one",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ {\n+   edges: [],\n+   items: [\n+     {\n+       color: '#dbeafe',\n+       h: 100,\n+       id: 'a',\n+       kind: 'feature',\n+       status: 'accepted',\n+       text: 'phone interviews',\n+       w: 220,\n+       x: 0,\n+       y: 0\n+     },\n+     {\n+       color: '#dbeafe',\n+       h: 100,\n+       id: 'b',\n+       kind: 'feature',\n+       status: 'accepted',\n+       text: 'adoption forms',\n+       w: 220,\n+       x: 0,\n+       y: 0\n+     },\n+     {\n+       color: '#f3e8ff',\n+       h: 96,\n+       id: 'i1',\n+       kind: 'note',\n+       status: 'accepted',\n+       text: 'Use the second one',\n+       w: 220,\n+       x: 300,\n+       y: 0\n+     }\n+   ]\n+ }\n- null\n"
+    },
+    {
+      "id": "ambiguousRefs-021",
+      "category": "ambiguousRefs",
+      "scenario": "Group these",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-022",
+      "category": "ambiguousRefs",
+      "scenario": "Connect them",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-023",
+      "category": "ambiguousRefs",
+      "scenario": "Move those",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-024",
+      "category": "ambiguousRefs",
+      "scenario": "Remove the selected items",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-025",
+      "category": "ambiguousRefs",
+      "scenario": "Merge these",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-026",
+      "category": "ambiguousRefs",
+      "scenario": "Link all of them",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-027",
+      "category": "ambiguousRefs",
+      "scenario": "Align those",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-028",
+      "category": "ambiguousRefs",
+      "scenario": "Reject them",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-029",
+      "category": "ambiguousRefs",
+      "scenario": "Defer these",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-030",
+      "category": "ambiguousRefs",
+      "scenario": "Rename the selection",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-031",
+      "category": "ambiguousRefs",
+      "scenario": "Connect these to it",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-032",
+      "category": "ambiguousRefs",
+      "scenario": "Link them to that one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-033",
+      "category": "ambiguousRefs",
+      "scenario": "Group those with this",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-034",
+      "category": "ambiguousRefs",
+      "scenario": "Move them below it",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-035",
+      "category": "ambiguousRefs",
+      "scenario": "Replace these with that one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-036",
+      "category": "ambiguousRefs",
+      "scenario": "Merge it with them",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-037",
+      "category": "ambiguousRefs",
+      "scenario": "Align these to the first one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-038",
+      "category": "ambiguousRefs",
+      "scenario": "Keep this and reject the rest",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-039",
+      "category": "ambiguousRefs",
+      "scenario": "Disconnect those from it",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-040",
+      "category": "ambiguousRefs",
+      "scenario": "Group this with them",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-041",
+      "category": "ambiguousRefs",
+      "scenario": "Rename it",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-042",
+      "category": "ambiguousRefs",
+      "scenario": "Keep this",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-043",
+      "category": "ambiguousRefs",
+      "scenario": "Update that card",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-044",
+      "category": "ambiguousRefs",
+      "scenario": "Reject that one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-045",
+      "category": "ambiguousRefs",
+      "scenario": "Remove this node",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-046",
+      "category": "ambiguousRefs",
+      "scenario": "Edit its name",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-047",
+      "category": "ambiguousRefs",
+      "scenario": "Defer it",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-048",
+      "category": "ambiguousRefs",
+      "scenario": "Change that",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-049",
+      "category": "ambiguousRefs",
+      "scenario": "Move this one",
+      "passed": true
+    },
+    {
+      "id": "ambiguousRefs-050",
+      "category": "ambiguousRefs",
+      "scenario": "Replace the selected item",
+      "passed": true
+    },
+    {
+      "id": "longSessions-001",
+      "category": "longSessions",
+      "scenario": "Clinic: rollover, 72 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-002",
+      "category": "longSessions",
+      "scenario": "Clinic: revisions, 72 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-003",
+      "category": "longSessions",
+      "scenario": "Clinic: restart, 72 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-004",
+      "category": "longSessions",
+      "scenario": "Clinic: proposals, 72 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-005",
+      "category": "longSessions",
+      "scenario": "Clinic: silent, 72 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-006",
+      "category": "longSessions",
+      "scenario": "Bakery: rollover, 77 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-007",
+      "category": "longSessions",
+      "scenario": "Bakery: revisions, 77 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-008",
+      "category": "longSessions",
+      "scenario": "Bakery: restart, 77 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-009",
+      "category": "longSessions",
+      "scenario": "Bakery: proposals, 77 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-010",
+      "category": "longSessions",
+      "scenario": "Bakery: silent, 77 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-011",
+      "category": "longSessions",
+      "scenario": "Library: rollover, 82 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-012",
+      "category": "longSessions",
+      "scenario": "Library: revisions, 82 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-013",
+      "category": "longSessions",
+      "scenario": "Library: restart, 82 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-014",
+      "category": "longSessions",
+      "scenario": "Library: proposals, 82 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-015",
+      "category": "longSessions",
+      "scenario": "Library: silent, 82 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-016",
+      "category": "longSessions",
+      "scenario": "Transit: rollover, 87 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-017",
+      "category": "longSessions",
+      "scenario": "Transit: revisions, 87 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-018",
+      "category": "longSessions",
+      "scenario": "Transit: restart, 87 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-019",
+      "category": "longSessions",
+      "scenario": "Transit: proposals, 87 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-020",
+      "category": "longSessions",
+      "scenario": "Transit: silent, 87 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-021",
+      "category": "longSessions",
+      "scenario": "Gallery: rollover, 92 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-022",
+      "category": "longSessions",
+      "scenario": "Gallery: revisions, 92 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-023",
+      "category": "longSessions",
+      "scenario": "Gallery: restart, 92 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-024",
+      "category": "longSessions",
+      "scenario": "Gallery: proposals, 92 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-025",
+      "category": "longSessions",
+      "scenario": "Gallery: silent, 92 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-026",
+      "category": "longSessions",
+      "scenario": "School: rollover, 97 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-027",
+      "category": "longSessions",
+      "scenario": "School: revisions, 97 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-028",
+      "category": "longSessions",
+      "scenario": "School: restart, 97 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-029",
+      "category": "longSessions",
+      "scenario": "School: proposals, 97 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-030",
+      "category": "longSessions",
+      "scenario": "School: silent, 97 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-031",
+      "category": "longSessions",
+      "scenario": "Farm: rollover, 102 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-032",
+      "category": "longSessions",
+      "scenario": "Farm: revisions, 102 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-033",
+      "category": "longSessions",
+      "scenario": "Farm: restart, 102 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-034",
+      "category": "longSessions",
+      "scenario": "Farm: proposals, 102 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-035",
+      "category": "longSessions",
+      "scenario": "Farm: silent, 102 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-036",
+      "category": "longSessions",
+      "scenario": "Theater: rollover, 107 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-037",
+      "category": "longSessions",
+      "scenario": "Theater: revisions, 107 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-038",
+      "category": "longSessions",
+      "scenario": "Theater: restart, 107 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-039",
+      "category": "longSessions",
+      "scenario": "Theater: proposals, 107 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-040",
+      "category": "longSessions",
+      "scenario": "Theater: silent, 107 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-041",
+      "category": "longSessions",
+      "scenario": "Studio: rollover, 112 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-042",
+      "category": "longSessions",
+      "scenario": "Studio: revisions, 112 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-043",
+      "category": "longSessions",
+      "scenario": "Studio: restart, 112 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-044",
+      "category": "longSessions",
+      "scenario": "Studio: proposals, 112 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-045",
+      "category": "longSessions",
+      "scenario": "Studio: silent, 112 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-046",
+      "category": "longSessions",
+      "scenario": "Shelter: rollover, 117 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-047",
+      "category": "longSessions",
+      "scenario": "Shelter: revisions, 117 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-048",
+      "category": "longSessions",
+      "scenario": "Shelter: restart, 117 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-049",
+      "category": "longSessions",
+      "scenario": "Shelter: proposals, 117 turns",
+      "passed": true
+    },
+    {
+      "id": "longSessions-050",
+      "category": "longSessions",
+      "scenario": "Shelter: silent, 117 turns",
+      "passed": true
+    },
+    {
+      "id": "handoff-001",
+      "category": "handoff",
+      "scenario": "Clinic: complete to t3",
+      "passed": true
+    },
+    {
+      "id": "handoff-002",
+      "category": "handoff",
+      "scenario": "Bakery: filtered to t3",
+      "passed": true
+    },
+    {
+      "id": "handoff-003",
+      "category": "handoff",
+      "scenario": "Library: visual to t3",
+      "passed": true
+    },
+    {
+      "id": "handoff-004",
+      "category": "handoff",
+      "scenario": "Transit: catalog to t3",
+      "passed": true
+    },
+    {
+      "id": "handoff-005",
+      "category": "handoff",
+      "scenario": "Gallery: overflow to t3",
+      "passed": true
+    },
+    {
+      "id": "handoff-006",
+      "category": "handoff",
+      "scenario": "Clinic: complete to cursor",
+      "passed": true
+    },
+    {
+      "id": "handoff-007",
+      "category": "handoff",
+      "scenario": "Bakery: filtered to cursor",
+      "passed": true
+    },
+    {
+      "id": "handoff-008",
+      "category": "handoff",
+      "scenario": "Library: visual to cursor",
+      "passed": true
+    },
+    {
+      "id": "handoff-009",
+      "category": "handoff",
+      "scenario": "Transit: catalog to cursor",
+      "passed": true
+    },
+    {
+      "id": "handoff-010",
+      "category": "handoff",
+      "scenario": "Gallery: overflow to cursor",
+      "passed": true
+    },
+    {
+      "id": "handoff-011",
+      "category": "handoff",
+      "scenario": "Clinic: complete to claude-code",
+      "passed": true
+    },
+    {
+      "id": "handoff-012",
+      "category": "handoff",
+      "scenario": "Bakery: filtered to claude-code",
+      "passed": true
+    },
+    {
+      "id": "handoff-013",
+      "category": "handoff",
+      "scenario": "Library: visual to claude-code",
+      "passed": true
+    },
+    {
+      "id": "handoff-014",
+      "category": "handoff",
+      "scenario": "Transit: catalog to claude-code",
+      "passed": true
+    },
+    {
+      "id": "handoff-015",
+      "category": "handoff",
+      "scenario": "Gallery: overflow to claude-code",
+      "passed": true
+    },
+    {
+      "id": "handoff-016",
+      "category": "handoff",
+      "scenario": "Clinic: complete to codex",
+      "passed": true
+    },
+    {
+      "id": "handoff-017",
+      "category": "handoff",
+      "scenario": "Bakery: filtered to codex",
+      "passed": true
+    },
+    {
+      "id": "handoff-018",
+      "category": "handoff",
+      "scenario": "Library: visual to codex",
+      "passed": true
+    },
+    {
+      "id": "handoff-019",
+      "category": "handoff",
+      "scenario": "Transit: catalog to codex",
+      "passed": true
+    },
+    {
+      "id": "handoff-020",
+      "category": "handoff",
+      "scenario": "Gallery: overflow to codex",
+      "passed": true
+    },
+    {
+      "id": "handoff-021",
+      "category": "handoff",
+      "scenario": "Clinic: complete to other",
+      "passed": true
+    },
+    {
+      "id": "handoff-022",
+      "category": "handoff",
+      "scenario": "Bakery: filtered to other",
+      "passed": true
+    },
+    {
+      "id": "handoff-023",
+      "category": "handoff",
+      "scenario": "Library: visual to other",
+      "passed": true
+    },
+    {
+      "id": "handoff-024",
+      "category": "handoff",
+      "scenario": "Transit: catalog to other",
+      "passed": true
+    },
+    {
+      "id": "handoff-025",
+      "category": "handoff",
+      "scenario": "Gallery: overflow to other",
+      "passed": true
+    }
+  ]
+}

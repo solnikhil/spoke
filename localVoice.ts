@@ -15,7 +15,9 @@ const MAX_LINE_BYTES = 64 * 1024;
 const MAX_STATUS_BYTES = 8192;
 const STATUS_TIMEOUT_MS = 8000;
 const STARTUP_TIMEOUT_MS = 30000;
+const STARTUP_TIMEOUT_REFINE_MS = 60000;
 const CLOSE_GRACE_MS = 3000;
+const CLOSE_GRACE_REFINE_MS = 10000;
 const MODELS: readonly LocalModel[] = ['moonshine', 'whisper', 'parakeet'];
 const OFFLINE_ENV: Record<string, string> = {
   HF_HUB_OFFLINE: '1',
@@ -105,7 +107,9 @@ export async function localAvailability(): Promise<Record<string, boolean>> {
   }
 }
 
-export function handleLocal(client: WebSocket, model: LocalModel): void {
+export function handleLocal(client: WebSocket, model: LocalModel, refine = false): void {
+  const refineRequested = refine === true && model === 'moonshine';
+  let refineActive = refineRequested;
   let child: ChildProcess | undefined;
   let finished = false;
   let closing = false;
@@ -164,7 +168,9 @@ export function handleLocal(client: WebSocket, model: LocalModel): void {
 
   let proc: ChildProcess;
   try {
-    proc = spawn(pythonCommand(), [SCRIPT, '--engine', model], {
+    const args = [SCRIPT, '--engine', model];
+    if (refineRequested) args.push('--refine');
+    proc = spawn(pythonCommand(), args, {
       cwd: ROOT,
       env: childEnv(),
       windowsHide: true,
@@ -179,7 +185,7 @@ export function handleLocal(client: WebSocket, model: LocalModel): void {
   startupTimer = setTimeout(() => {
     startupTimer = undefined;
     if (!ready) fail(1011, 'speech service timeout');
-  }, STARTUP_TIMEOUT_MS);
+  }, refineRequested ? STARTUP_TIMEOUT_REFINE_MS : STARTUP_TIMEOUT_MS);
 
   const handleLine = (line: string) => {
     let message: unknown;
@@ -207,9 +213,17 @@ export function handleLocal(client: WebSocket, model: LocalModel): void {
     }
     if (type === 'Ready') {
       ready = true;
+      refineActive = refineRequested && message.refine === true;
       if (startupTimer !== undefined) {
         clearTimeout(startupTimer);
         startupTimer = undefined;
+      }
+      if (client.readyState === WebSocket.OPEN && client.bufferedAmount <= MAX_CLIENT_BACKLOG) {
+        try {
+          client.send(JSON.stringify({ type: 'Ready', engine: model, refine: refineActive }));
+        } catch {
+          cleanup();
+        }
       }
       return;
     }
@@ -273,7 +287,7 @@ export function handleLocal(client: WebSocket, model: LocalModel): void {
         closeTimer = setTimeout(() => {
           closeTimer = undefined;
           closeClient(1000, 'done');
-        }, CLOSE_GRACE_MS);
+        }, refineActive ? CLOSE_GRACE_REFINE_MS : CLOSE_GRACE_MS);
         return;
       }
       fail(1008, 'unsupported message');

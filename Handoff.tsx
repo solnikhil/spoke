@@ -33,6 +33,8 @@ import { brief, scope, type Board } from './model.ts';
 import { briefContext, parseVisual, writeBrief } from './studio.ts';
 import { exportPNG } from './Surface.tsx';
 import DirectDelivery from './DirectDelivery.tsx';
+import { AgentProgress } from './AgentProgress.tsx';
+import { rememberScope } from './boardProgress.ts';
 import './handoff.css';
 
 const API_URL = '/__spoke/handoffs';
@@ -45,6 +47,8 @@ type HandoffEngine = 'nexus' | 'gemini' | 'local';
 type CloudEngine = 'nexus' | 'gemini';
 
 type HandoffProps = {
+  boardId: string;
+  focusItem: (id: string) => void;
   board: Board;
   title: string;
   selected: string[];
@@ -218,7 +222,7 @@ const DESTINATION_INFO: Record<DestinationId, DestinationInfo> = {
   t3: {
     short: 'MCP · optional direct send',
     title: 'T3 Code retrieval',
-    summary: 'T3 Code pulls published snapshots through the read-only local MCP server, or you can direct-send one after publishing.',
+    summary: 'T3 Code can retrieve approved snapshots and report progress through local MCP, or you can direct-send one after publishing.',
     snippetLabel: 'Stdio server config · JSON',
     snippetType: 'json',
     steps: (ask) => [
@@ -341,7 +345,7 @@ function quoteArg(value: string): string {
 }
 
 function askText(snapshotId: string | null): string {
-  if (snapshotId) return `Call Spoke's get_handoff and get_board_image for snapshot ${snapshotId}.`;
+  if (snapshotId) return `Call Spoke's get_handoff and get_board_image for snapshot ${snapshotId}. Report milestones and blockers with report_progress using that snapshot ID.`;
   return "Call Spoke's list_handoffs, then get_handoff and get_board_image for the snapshot you want.";
 }
 
@@ -603,7 +607,7 @@ async function revokeHandoff(id: string): Promise<PublishedHandoff> {
   return data.handoff as unknown as PublishedHandoff;
 }
 
-export default function Handoff({ board, title, selected, onClose, initialDestination, engine }: HandoffProps) {
+export default function Handoff({ board, boardId, focusItem, title, selected, onClose, initialDestination, engine }: HandoffProps) {
   const baseId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -1159,6 +1163,7 @@ export default function Handoff({ board, title, selected, onClose, initialDestin
       const dataUrl = await blobToDataUrl(snapshotBlob);
       payload.image.base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
       const handoff = await createHandoff(payload);
+      await rememberScope(boardId, handoff.id, snapshotBoard);
       setHandoffs((previous) => [handoff, ...previous.filter((item) => item.id !== handoff.id)]);
       setReceipt({ handoff, key });
       setConfirmRevokeId(null);
@@ -1825,6 +1830,7 @@ export default function Handoff({ board, title, selected, onClose, initialDestin
                             {handoff.itemCount} {plural(handoff.itemCount, 'item')} · {handoff.edgeCount} {plural(handoff.edgeCount, 'connection')} ·{' '}
                             {handoff.image.width}×{handoff.image.height} PNG · {handoff.destinationLabel} guidance · {formatWhen(handoff.approvedAt)}
                           </p>
+                          {!revoked && <AgentProgress snapshot={handoff.id} boardId={boardId} board={board} focusItem={focusItem} />}
                           {revoked ? (
                             <p className="sp-hf-pub-note">
                               Revoked {formatWhen(handoff.revokedAt ?? handoff.approvedAt)}. MCP retrieval returns nothing for this ID.
@@ -1894,7 +1900,7 @@ export default function Handoff({ board, title, selected, onClose, initialDestin
                 )}
                 <p className="sp-hf-panel-note">
                   <Info size={13} />
-                  <span>Status only — Spoke can't confirm an agent read or acted on a snapshot. Revoking stops future MCP reads, not copies already taken.</span>
+                  <span>Updates are agent reports, not verified changes. Revoking stops future MCP reads, not copies already taken.</span>
                 </p>
               </div>
             </section>

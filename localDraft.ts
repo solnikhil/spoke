@@ -104,10 +104,13 @@ export function localDraft(board: Board, text: string, selected: string[]): Boar
   const speech = text.replace(/\s+/g, ' ').trim()
     .replace(/^add a (?:card|note) for (?:the )?(?!(?:each|every|all|these|those|the)\b)(?=\w)/i, '')
   if (speech.length < 2 || speech.length > MAX_CHARS) return null
+  if (/^(?:please )?use (?:the )?(?:first|second|third|last|other|selected|left|right) (?:one|item|option|card)\b/i.test(speech)) return null
   if (speech.includes('?') || /->|=>/.test(speech) || CUE.test(speech) || HEDGE.test(speech)) return null
   if (/^(?:now |please )?(?:wireframe|draw|diagram|sketch)\b/i.test(speech)) return diagramDraft(board, speech, selected)
   if (!acceptable(speech)) return null
-  const result = interpret(board, speech, Array.isArray(selected) ? selected : [])
+  const subject = speech.replace(/^(?:please )?add (?!a |an |the )/i, '')
+  const plain = !/[,;.]|\b(?:then|and|or)\b/i.test(subject) && acceptable(subject)
+  const result = interpret(board, plain ? subject : speech, Array.isArray(selected) ? selected : [])
   if (result === board) return null
   const before = board.items.length
   if (result.items.length <= before) return null
