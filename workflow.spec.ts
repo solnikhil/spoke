@@ -1,4 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFile, writeFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
+import type { Frame } from './boardRecorder.ts';
+import { captureStyles } from './capture.ts';
+import { brief, scope, type Board } from './model.ts';
+import { workingBoard } from './workingBoard.ts';
 
 const BASE_URL = 'http://127.0.0.1:5184';
 const STORAGE_KEY = 'spoke.workspace.v1';
@@ -198,6 +204,175 @@ function finalResult(transcript: string): SpeechResult {
   return { isFinal: true, length: 1, 0: { transcript } };
 }
 
+async function replaySpeech(page: Page, style: string, events: { kind: string; text?: string }[]) {
+  await installSpeechStub(page);
+  await prepareLocalPage(page);
+  await page.addInitScript(() => {
+    const ctx = CanvasRenderingContext2D.prototype;
+    const scale = ctx.scale;
+    ctx.scale = function (x, y) {
+      scale.call(this, x, y);
+      if (!this.canvas.matches('.stage canvas')) return;
+      const { a, e, f } = this.getTransform();
+      this.canvas.dataset.view = JSON.stringify({ k: a / devicePixelRatio, x: e / devicePixelRatio, y: f / devicePixelRatio });
+    };
+  });
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== BASE_URL) return route.abort();
+    if (VAULT_PATTERN.test(url.href)) return route.fallback();
+    if (url.pathname.startsWith('/__spoke/')) return route.fulfill({ json: {} });
+    return route.continue();
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Board: / }).click();
+  await page.getByRole('group', { name: 'Capture style for this board' })
+    .getByRole('menuitemradio', { name: new RegExp(`^${style}$`, 'i') }).click();
+  await page.locator('.mic-btn').click();
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  await fireSpeechStart(page);
+  const finals: SpeechResult[] = [];
+  const views: string[] = [];
+  for (const event of events) {
+    if (!event.text || !['Caption', 'Final'].includes(event.kind)) continue;
+    const index = finals.length;
+    const result = finalResult(event.text);
+    if (event.kind === 'Final') finals.push(result);
+    else result.isFinal = false;
+    await fireSpeechResult(page, index, result.isFinal ? finals : [...finals, result]);
+    if (result.isFinal) {
+      const view = await page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        return document.querySelector<HTMLCanvasElement>('.stage canvas')!.dataset.view;
+      });
+      expect(view).toBeTruthy();
+      views.push(view!);
+    }
+  }
+  await page.waitForFunction(({ key, count }) => {
+    const data = JSON.parse(localStorage.getItem(key) ?? '{"boards":[]}');
+    const doc = data.boards.find((b: {id: string}) => b.id === data.activeId);
+    return doc?.transcript.length === count && doc.transcript.every((e: {source: string; pending?: boolean}) => e.source === 'voice' && !e.pending);
+  }, { key: STORAGE_KEY, count: finals.length }, { timeout: 6000 });
+  const doc = await page.evaluate(key => {
+    const data = JSON.parse(localStorage.getItem(key)!);
+    return data.boards.find((b: {id: string}) => b.id === data.activeId);
+  }, STORAGE_KEY);
+  expect(doc.captureStyle ?? 'adaptive').toBe(style);
+  const cameraChanges = views.filter((view, index) => index > 0 && view !== views[index - 1]).length;
+  return { board: doc.board as Board, transcript: doc.transcript as {changed: boolean}[], cameraChanges };
+}
+
+async function lastItemVisible(page: Page, board: Board) {
+  return page.locator('.stage canvas').evaluate((canvas, item) => {
+    const { x, y, k } = JSON.parse(canvas.getAttribute('data-view')!);
+    const rect = canvas.getBoundingClientRect();
+    const left = rect.left + x + item.x * k;
+    const top = rect.top + y + item.y * k;
+    const right = left + item.w * k;
+    const bottom = top + item.h * k;
+    if (left < rect.left - 1 || top < rect.top - 1 || right > rect.right + 1 || bottom > rect.bottom + 1) return false;
+    return !Array.from(document.querySelectorAll('.drawing-dock, #board-chat, .brand-cluster, .top-actions, .zoom-cluster'))
+      .map(element => element.getBoundingClientRect())
+      .some(box => box.width && box.height && left < box.right && right > box.left && top < box.bottom && bottom > box.top);
+  }, board.items.at(-1)!);
+}
+
+function captureMetrics(board: Board) {
+  const labels = board.items.filter(i => !['rejected', 'superseded'].includes(i.status))
+    .map(i => i.text.trim().toLowerCase().replace(/\s+/g, ' '));
+  const overlaps = board.items.reduce((count, item, index) => count + board.items.slice(index + 1).filter(other =>
+    item.x < other.x + other.w && other.x < item.x + item.w &&
+    item.y < other.y + other.h && other.y < item.y + item.h).length, 0);
+  return { objects: board.items.length, links: board.edges.length, overlaps, duplicateLabels: labels.length - new Set(labels).size };
+}
+
+test.describe('capture simulation', () => {
+  test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
+  test('a saved note wall reopens at reading size on a phone and Fit still shows the overview', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const events = Array.from({ length: 14 }, (_, i) => ({ kind: 'Final', text: `Trail marker ${i + 1} near the station` }));
+    const { board } = await replaySpeech(page, 'adaptive', events);
+    expect(board.items.length).toBeGreaterThan(10);
+    await page.reload();
+    const zoom = () => page.locator('.stage canvas').evaluate(canvas => JSON.parse(canvas.getAttribute('data-view') ?? '{}').k ?? 0);
+    await expect.poll(zoom).toBeGreaterThan(.7);
+    expect(await lastItemVisible(page, workingBoard(board))).toBe(true);
+    await page.keyboard.press('Control+0');
+    await expect.poll(zoom).toBeLessThan(.6);
+  });
+
+  test('a long final turn stays above the microphone on a small phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const events = ['Trip planner.', 'Local maps.', 'Train times. Station platforms. Missed connections. Last train home.']
+      .map(text => ({ kind: 'Final', text }));
+    const { board } = await replaySpeech(page, 'adaptive', events);
+    expect(board.items.at(-1)?.text).toBe('Last train home');
+    expect(await lastItemVisible(page, board)).toBe(true);
+  });
+  for (const style of captureStyles) {
+    test(`${style}: revisions, discarded ideas, selected formatting and deliberate flows`, async ({ page }) => {
+      const turns = [
+        'Offline maps. Trail search.', 'And maybe voice guidance.', 'Let me think.',
+        'What about badges? Nah, skip badges for now.', 'Maybe by email?', 'Actually, make it in-app instead of email.',
+        'We could also', 'Trail search.', 'Never upload locations.',
+        'Select all', 'Circle these together', 'Show these as a list', 'Turn these into a diagram', 'Keep these loose',
+        'Draw the user flow: Cart, Payment, Confirmation.',
+      ];
+      const { board, transcript } = await replaySpeech(page, style, turns.map(text => ({ kind: 'Final', text })));
+      expect.soft(captureMetrics(board)).toEqual({ objects: 8, links: 2, overlaps: 0, duplicateLabels: 0 });
+      expect.soft(transcript.flatMap((t, i) => !t.changed ? [i] : [])).toEqual(expect.arrayContaining([2, 3, 6, 7]));
+      const notes = board.items.slice(0, 5);
+      expect.soft(notes.every(i => i.presentation === 'loose' && i.enclosure && !i.group)).toBe(true);
+      expect.soft(scope(board, []).items.map(i => i.text)).toEqual(['Offline maps', 'Trail search', 'In-app', 'Never upload locations']);
+      expect.soft(brief(board, 'Maps', 'Build', [notes[0].id])).not.toMatch(/guidance|trail search|cart/i);
+      expect.soft(board.items.slice(-3).map(i => i.text)).toEqual(['Cart', 'Payment', 'Confirmation']);
+    });
+  }
+
+  const recording = process.env.SPOKE_REPLAY_ZIP;
+  if (recording) {
+    for (const width of [320, 760, 1440]) {
+      test(`private recording at ${width}px`, async ({ browser }, info) => {
+        test.setTimeout(120_000);
+        const files = unzipSync(await readFile(recording), { filter: f => f.name === 'timeline.json' && f.originalSize < 16 * 1024 * 1024 });
+        const { timeline } = JSON.parse(strFromU8(files['timeline.json'])) as {timeline: Frame[]};
+        const events = timeline.flatMap(frame => frame.events);
+        expect(events.some(e => e.kind === 'Final' && e.text)).toBe(true);
+        const last = timeline.at(-1)!;
+        console.log({ width, recorded: { objects: last.items, links: last.links }, captions: events.filter(e => e.kind === 'Caption').length });
+        let expected: string[] | undefined;
+        for (const style of captureStyles) {
+          const page = await browser.newPage({ baseURL: BASE_URL, viewport: { width, height: width === 320 ? 640 : 900 },
+            reducedMotion: 'reduce', serviceWorkers: 'block' });
+          try {
+            const { board, transcript, cameraChanges } = await replaySpeech(page, style, events);
+            const view = workingBoard(board);
+            const metrics = captureMetrics(view);
+            expect(board.items.length).toBeGreaterThan(0);
+            const briefs = [[], ...board.items.map(i => [i.id])].map(ids => brief(board, 'Replay', 'Build', ids));
+            const drift = expected ? briefs.filter((s, i) => s !== expected![i]).length + Math.max(0, expected.length - briefs.length) : 0;
+            expected ??= briefs;
+            const visible = view.items.length ? await lastItemVisible(page, view) : null;
+            const report = { width, style, finals: transcript.length, edits: transcript.filter(t => t.changed).length,
+              ...metrics, storedObjects: board.items.length, drift, cameraChanges, lastItemVisible: visible };
+            console.log(JSON.stringify(report));
+            await page.screenshot({ path: info.outputPath(`${style}.png`) });
+            await writeFile(info.outputPath(`${style}.json`), JSON.stringify({ report, board }, null, 2));
+            if (visible !== null) expect.soft(visible).toBe(true);
+            expect.soft(drift).toBe(0);
+            expect.soft(metrics.overlaps).toBe(0);
+            expect.soft(metrics.duplicateLabels).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }
+      });
+    }
+  }
+});
+
 test('a spoken T3 request prepares a scoped thread and waits for explicit launch', async ({ page }) => {
   await installSpeechStub(page);
   await prepareLocalPage(page);
@@ -271,6 +446,107 @@ test('voice input waits for start and ignores a repeated final result', async ({
   await expect(panel.locator('.transcript-item')).toHaveCount(2);
   await expect(panel.locator('.transcript-text')).toHaveText([FIRST_SPEECH, SECOND_SPEECH]);
   await expect(panel.locator('.source-chip')).toHaveText(['Voice', 'Voice']);
+});
+
+test('spoken capture respects board preferences, keeps marks after reload and lets undo remove only the mark', async ({ page }) => {
+  await installSpeechStub(page);
+  await prepareLocalPage(page);
+  await page.goto('/');
+  const openMenu = page.getByRole('button', { name: /^Board: / });
+  const saved = () => page.evaluate(key => {
+    const data = JSON.parse(localStorage.getItem(key) ?? '{"boards":[]}');
+    return data.boards.find((board: { id: string }) => board.id === data.activeId);
+  }, STORAGE_KEY);
+  await page.locator('.mic-btn').click();
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  await fireSpeechStart(page);
+  const speech = [finalResult('Recurring payments')];
+  await fireSpeechResult(page, 0, speech);
+  await expect.poll(async () => (await saved())?.board.items[0]?.presentation).toBe('loose');
+  await openMenu.click();
+  const outline = page.getByRole('menuitemradio', { name: 'Outline' });
+  await outline.focus();
+  await outline.press('Enter');
+  await expect(openMenu).toBeFocused();
+  speech.push(finalResult('Renewal reminders'));
+  await fireSpeechResult(page, 1, speech);
+  await expect.poll(async () => (await saved()).board.items[1]?.presentation).toBe('outline');
+  speech.push(finalResult('Circle recurring payments'));
+  await fireSpeechResult(page, 2, speech);
+  await expect.poll(async () => (await saved()).board.items[0].emphasis).toBe('circle');
+  await page.reload();
+  await openMenu.click();
+  await expect(outline).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await page.getByRole('group', { name: 'Undo and redo' }).getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => (await saved()).board.items[0].emphasis).toBeUndefined();
+  const result = await saved();
+  expect(result.board.items).toMatchObject([{ presentation: 'loose' }, { presentation: 'outline' }]);
+  expect(result.board.edges).toEqual([]);
+  expect(result.transcript).toHaveLength(3);
+});
+
+test('developer recorder syncs voice with rendered board changes and supports local replay, export and deletion', async ({ page }) => {
+  await installSpeechStub(page);
+  await prepareLocalPage(page);
+  await page.goto('/');
+  const settings = async () => {
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Developer' }).click();
+  };
+  const toggle = page.getByRole('switch', { name: 'Record voice sessions' });
+  await expect(page.locator('.toolstrip')).toBeVisible();
+  await settings();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.reload();
+  const mic = page.locator('.mic-btn');
+  await mic.click();
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  await fireSpeechStart(page);
+  await expect(page.locator('.capture-badge')).toBeVisible();
+  const partial = 'Add an offline';
+  await fireSpeechResult(page, 0, [{ ...finalResult(partial), isFinal: false }]);
+  await expect(page.locator('.heard')).toHaveText(partial);
+  await page.getByRole('button', { name: 'Flag moment' }).click();
+  await fireSpeechResult(page, 0, [finalResult(FIRST_SPEECH)]);
+  await fireSpeechResult(page, 0, [finalResult(FIRST_SPEECH)]);
+  await mic.click();
+  await page.evaluate(() => (window as unknown as { __speechStub: SpeechStub }).__speechStub.instances[0].onend?.());
+  await expect(page.locator('.capture-badge')).toHaveCount(0);
+  await settings();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByAltText('Recorded canvas')).toBeVisible();
+  await page.locator('.replay-flags button').click();
+  await expect(page.locator('.replay-caption')).toContainText(partial);
+  await page.locator('.replay-events button').filter({ hasText: 'Final' }).first().click();
+  await expect(page.locator('.replay-caption')).toContainText(FIRST_SPEECH);
+  await page.getByLabel('Board timeline').press('End');
+  await expect(page.locator('.replay-caption')).toContainText('1 object');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export ZIP' }).click();
+  const zip = unzipSync(await readFile(await (await pending).path()));
+  const { timeline } = JSON.parse(strFromU8(zip['timeline.json'])) as { timeline: (Frame & { image: string })[] };
+  const events = timeline.flatMap(row => row.events);
+  expect(events.filter(e => e.kind === 'Final').map(e => e.text)).toEqual([FIRST_SPEECH]);
+  expect(events.some(e => e.kind === 'Caption' && e.text === partial)).toBe(true);
+  expect(timeline[0].items).toBe(0);
+  expect(timeline.at(-1)?.items).toBe(1);
+  expect(timeline.every(row => row.events.every(event => event.ms <= row.ms))).toBe(true);
+  expect(zip[timeline[0].image]).not.toEqual(zip[timeline.at(-1)!.image]);
+  expect(strFromU8(zip['index.html'])).toContain(FIRST_SPEECH);
+  await toggle.uncheck();
+  await page.reload();
+  await expect(page.locator('.toolstrip')).toBeVisible();
+  await settings();
+  await expect(toggle).not.toBeChecked();
+  await page.getByLabel('Delete recording').click();
+  await page.getByText('Delete permanently').click();
+  await expect(page.getByText(/No recordings yet/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  const panel = await openNotebook(page);
+  await expect(panel.locator('.transcript-text')).toHaveText([FIRST_SPEECH]);
 });
 
 test('Stop drains the last phrase once and keeps unconfirmed words editable without committing them', async ({ page }) => {

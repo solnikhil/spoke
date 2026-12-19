@@ -47,6 +47,7 @@ import {
   Info,
   Keyboard,
   Layers,
+  List,
   LoaderCircle,
   Lock,
   Mic,
@@ -73,6 +74,8 @@ import type { LucideIcon } from 'lucide-react';
 
 import Canvas, { exportPNG, followArrows, type CanvasHandle } from './Surface.tsx';
 import { example, palette } from './art.ts';
+import { captureStyles, captureText, noteDetails, presentationCommand, presentCapture, readCaptureStyle, recomposeNotes, type CaptureStyle } from './capture.ts';
+import { mergeCanvasEdit, retired, workingBoard } from './workingBoard.ts';
 import { expandSelection, interpret, toggleSelection, type Board, type Item } from './model.ts';
 import { DeepgramRecognition, prepareLocalVoice, releaseStandby } from './deepgram.ts';
 import { speechSpellings } from './speechDraft.ts';
@@ -108,6 +111,7 @@ import { compose } from './composition.ts';
 import { newSession, VoiceBar, VoiceStats } from './VoiceBar.tsx';
 import { Arrange, Search, Structure, Versions, WorkspaceSearch } from './WorkspaceTools.tsx';
 import TopicView from './TopicView.tsx';
+import { useBoardRecorder } from './boardRecorder.ts';
 import { tidyBoard, wantsCleanup } from './tidyBoard.ts';
 import { useBoardProgress } from './boardProgress.ts';
 
@@ -234,6 +238,7 @@ interface Snapshot {
 }
 
 interface BoardDoc {
+  captureStyle?: CaptureStyle;
   versions?: Snapshot[];
   memory?: MemoryLink[];
   id: string;
@@ -260,6 +265,7 @@ interface LastOutcome {
 }
 
 interface AppState {
+  showRetired?: boolean;
   boards: BoardDoc[];
   activeId: string;
   selected: string[];
@@ -284,6 +290,8 @@ type ModalState =
   | { type: 'help' };
 
 type Action =
+  | { type: 'toggle-retired' }
+  | { type: 'capture-style'; style: CaptureStyle; at: number }
   | { type: 'commit'; board: Board; label?: string; at: number }
   | { type: 'local-command'; id: string; text: string; source: Source; at: number; command: LocalCommand; detail?: string }
   | { type: 'select'; ids: string[] }
@@ -682,6 +690,7 @@ function sanitizeDoc(raw: unknown): BoardDoc | null {
     : [];
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : uid('board'),
+    captureStyle: readCaptureStyle(raw.captureStyle),
     title:
       typeof raw.title === 'string' && raw.title.trim()
         ? raw.title.trim().slice(0, 60)
@@ -848,7 +857,26 @@ function canToggleGroup(selected: string[], board: Board): boolean {
 }
 
 function reducer(state: AppState, action: Action): AppState {
+  const next = updateState(state, action);
+  if (next.activeId !== state.activeId) return { ...next, showRetired: false };
+  if (next === state || next.showRetired || !next.selected.length) return next;
+  const board = activeDocOf(next)?.board;
+  if (!board || (next.selected === state.selected && board === activeDocOf(state)?.board && next.showRetired === state.showRetired)) return next;
+  const selected = filterSelection(next.selected, workingBoard(board));
+  if (selected === next.selected) return next;
+  if (action.type === 'select') return { ...next, showRetired: true };
+  return { ...next, selected };
+}
+
+function updateState(state: AppState, action: Action): AppState {
   switch (action.type) {
+    case 'toggle-retired':
+      return { ...state, showRetired: !state.showRetired };
+    case 'capture-style': {
+      const doc = activeDocOf(state);
+      if (!doc || readCaptureStyle(doc.captureStyle) === action.style) return state;
+      return { ...state, boards: replaceDoc(state, { ...doc, captureStyle: action.style, updatedAt: action.at }) };
+    }
     case 'commit': {
       const doc = activeDocOf(state);
       if (!doc) return state;
@@ -868,12 +896,22 @@ function reducer(state: AppState, action: Action): AppState {
       if (!text) return state;
       const doc = activeDocOf(state);
       if (!doc) return state;
+      const presentation = presentationCommand(doc.board, text, state.selected);
+      if (presentation) {
+        const changed = !boardsEqual(doc.board, presentation.board);
+        const next = changed ? pushHistory(doc, { ...presentation.board, items: followArrows(presentation.board.items) }, text, action.at) : doc;
+        const entry = { id: action.id, at: action.at, source: action.source, text, changed, detail: presentation.detail };
+        return {
+          ...state, boards: replaceDoc(state, { ...next, transcript: [...doc.transcript, entry], updatedAt: action.at }),
+          notice: notice('info', presentation.detail), lastOutcome: { id: action.id, changed, error: null },
+        };
+      }
       let nextBoard: Board | null = null;
       let failure: string | null = null;
       try {
         const before = clone(stripInsight(doc.board));
         const mode = action.mode ?? 'listen';
-        const target = resolveReference(before, text, state.selected);
+        const target = resolveReference(before, captureText(text), state.selected);
         if (target.clarify || mode === 'challenge') {
           const detail = target.clarify ?? thinkingQuestions(before, mode)[0] ?? 'Add a thought to start a review.';
           const entry = { id: action.id, at: action.at, source: action.source, text, changed: false, detail };
@@ -894,7 +932,7 @@ function reducer(state: AppState, action: Action): AppState {
           const added = new Set(additions.map(item => item.id));
           candidate = { items: [...before.items, ...additions], edges: [...before.edges, ...candidate.edges.filter(edge => added.has(edge.from) || added.has(edge.to))] };
         }
-        nextBoard = sanitizeBoard(candidate);
+        nextBoard = sanitizeBoard(visual ? candidate : presentCapture(before, candidate, text, readCaptureStyle(doc.captureStyle), target.selected));
         if (!nextBoard) failure = 'the interpreter returned an unexpected board';
         else if (doc.board.items.length === 0 && nextBoard.items.length > 0) {
           const anchor = nextBoard.items.find((i) => i.status !== 'rejected') ?? nextBoard.items[0];
@@ -1037,8 +1075,10 @@ function reducer(state: AppState, action: Action): AppState {
       });
 
       if (command === 'cleanup') {
-        const laidOut = tidyBoard(doc.board);
-        const changed = laidOut !== doc.board;
+        const visible = workingBoard(doc.board, state.showRetired);
+        const tidy = tidyBoard(visible);
+        const changed = tidy !== visible;
+        const laidOut = changed ? mergeCanvasEdit(doc.board, visible, tidy) : doc.board;
         const next = changed ? pushHistory(doc, { ...laidOut, items: followArrows(laidOut.items) }, 'Clean up board', action.at) : doc;
         const detail = changed ? 'Board organized' : 'Nothing to rearrange';
         return {
@@ -1118,7 +1158,7 @@ function reducer(state: AppState, action: Action): AppState {
         return {
           ...state,
           boards: replaceDoc(state, withEntry(doc, entry(false, 'Selected all thoughts'))),
-          selected: doc.board.items.map((item) => item.id),
+          selected: workingBoard(doc.board, state.showRetired).items.map(item => item.id),
           lastOutcome: null,
         };
       }
@@ -1153,7 +1193,8 @@ function reducer(state: AppState, action: Action): AppState {
     }
 
     case 'select': {
-      const ids = expandSelection(activeDocOf(state)?.board.items ?? [], action.ids);
+      const board = activeDocOf(state)?.board;
+      const ids = expandSelection(board ? workingBoard(board, state.showRetired).items : [], action.ids);
       if (ids.length === state.selected.length && ids.every((id, index) => state.selected[index] === id)) {
         return state;
       }
@@ -1182,6 +1223,7 @@ function reducer(state: AppState, action: Action): AppState {
       const copyDoc: BoardDoc = {
         id: action.newId,
         title: `${original.title} copy`.slice(0, 60),
+        captureStyle: original.captureStyle,
         board: clone(original.board),
         transcript: [],
         past: [],
@@ -1729,6 +1771,8 @@ function App({ initial }: { initial: AppState }) {
   const { boards, activeId, selected, saveState, notice: toast, lastOutcome } = state;
   const doc = boards.find((entry) => entry.id === activeId) ?? boards[0];
   const board = doc.board;
+  const visibleBoard = useMemo(() => workingBoard(board, state.showRetired), [board, state.showRetired]);
+  const retiredCount = board.items.filter(retired).length;
 
   const [tool, setTool] = useState('select');
   const { settings, updateSettings, temporary } = useEditorPrefs();
@@ -1866,6 +1910,9 @@ function App({ initial }: { initial: AppState }) {
     onIdle: handleStudioIdle,
   });
   studioRef.current = studio;
+  const { recorder, recording } = useBoardRecorder({
+    activeId, board: visibleBoard, preview: studio.previewBoard, busy: studio.busy, outcome: lastOutcome,
+  }, notify);
 
   const selectedItems = useMemo(() => {
     const ids = new Set(selected);
@@ -2085,6 +2132,7 @@ function App({ initial }: { initial: AppState }) {
   }, []);
 
   const stopListening = useCallback(() => {
+    recorder.stop('Interrupted');
     clearFinish();
     releaseSpeechTrack();
     studioRef.current?.clearPreview();
@@ -2111,7 +2159,7 @@ function App({ initial }: { initial: AppState }) {
     setListening(false);
     setStarting(false);
     setDraft('');
-  }, [releaseSpeechTrack, clearFinish]);
+  }, [releaseSpeechTrack, clearFinish, recorder]);
 
   const openHandoffNow = useCallback(
     (destination?: HandoffDestination) => {
@@ -2251,6 +2299,7 @@ function App({ initial }: { initial: AppState }) {
   );
 
   const failVoice = useCallback((message: string) => {
+    recorder.stop('Voice error');
     clearFinish();
     releaseSpeechTrack();
     fatalVoiceRef.current = true;
@@ -2277,7 +2326,7 @@ function App({ initial }: { initial: AppState }) {
     setStarting(false);
     setDraft('');
     dispatch({ type: 'notice', notice: notice('error', message) });
-  }, [releaseSpeechTrack, clearFinish]);
+  }, [releaseSpeechTrack, clearFinish, recorder]);
 
   const startListening = useCallback(() => {
     if (handoffOpenRef.current || modalRef.current) return;
@@ -2342,8 +2391,12 @@ function App({ initial }: { initial: AppState }) {
     fatalVoiceRef.current = false;
 
     session.current = newSession();
+    if (settings.recordBoard) {
+      recorder.start(voiceLabel(voice) + (refineSpeech ? ' + refinement requested' : ''), prefsRef.current.engine, activeDocOf(latestRef.current)?.title ?? 'Board');
+    }
     rec.onstart = () => {
       if (!current()) return;
+      recorder.mark('Mic ready');
       if (!session.current.start) session.current.start = performance.now();
       finalized.clear();
       setStarting(false);
@@ -2376,6 +2429,7 @@ function App({ initial }: { initial: AppState }) {
           finalized.add(i);
           const finalText = text.replace(/\s+/g, ' ').trim();
           if (finalText) {
+            recorder.mark('Final', finalText, original.trim());
             session.current.words += finalText.split(' ').length;
             dispatchUtterance(finalText, 'voice');
           }
@@ -2384,13 +2438,16 @@ function App({ initial }: { initial: AppState }) {
         }
       }
       if (!current()) return;
-      unconfirmed = interim.join(' ').replace(/\s+/g, ' ').trim();
+      const nextCaption = interim.join(' ').replace(/\s+/g, ' ').trim();
+      if (nextCaption && nextCaption !== unconfirmed) recorder.mark('Caption', nextCaption);
+      unconfirmed = nextCaption;
       setDraft(unconfirmed);
     };
 
     rec.onerror = (event) => {
       if (!current()) return;
       const code = event.error || 'unknown';
+      recorder.mark('Speech error', code);
       if (code === 'aborted' || code === 'no-speech') return;
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         failVoice(
@@ -2467,6 +2524,7 @@ function App({ initial }: { initial: AppState }) {
           }
         }, 260);
       } else {
+        recorder.drain();
         releaseSpeechTrack();
         recognitionRef.current = null;
         setListening(false);
@@ -2504,7 +2562,7 @@ function App({ initial }: { initial: AppState }) {
         `Voice recognition couldn’t start (${error instanceof Error ? error.message : 'unknown error'}). Try typing instead.`,
       );
     }
-  }, [failVoice, dispatchUtterance, voiceProblem, visibleBoardText, settings.microphone, settings.vocabulary, refineSpeech, releaseSpeechTrack, clearFinish, notify]);
+  }, [failVoice, dispatchUtterance, voiceProblem, visibleBoardText, settings.microphone, settings.vocabulary, settings.recordBoard, recorder, refineSpeech, releaseSpeechTrack, clearFinish, notify]);
 
   useEffect(() => releaseStandby, [prefs.voice, refineSpeech]);
 
@@ -2520,6 +2578,7 @@ function App({ initial }: { initial: AppState }) {
     if (finishTimer.current !== null) return;
     const rec = recognitionRef.current;
     if (listening && rec && restartTimerRef.current === null) {
+      recorder.mark('Stop requested');
       wantListenRef.current = false;
       setListening(false);
       setFinishing(true);
@@ -2604,7 +2663,7 @@ function App({ initial }: { initial: AppState }) {
     const current = latestRef.current;
     const currentDoc = current.boards.find((entry) => entry.id === current.activeId) ?? current.boards[0];
     try {
-      const blob = await exportPNG(currentDoc.board);
+      const blob = await exportPNG(workingBoard(currentDoc.board, current.showRetired));
       if (!(blob instanceof Blob) || blob.size === 0) throw new Error('the exported image was empty');
       downloadBlob(blob, `${slugify(currentDoc.title)}.png`);
       dispatch({
@@ -3058,7 +3117,7 @@ function App({ initial }: { initial: AppState }) {
           const current = latestRef.current;
           const currentDoc =
             current.boards.find((entry) => entry.id === current.activeId) ?? current.boards[0];
-          if (currentDoc) dispatch({ type: 'select', ids: currentDoc.board.items.map((item) => item.id) });
+          if (currentDoc) dispatch({ type: 'select', ids: workingBoard(currentDoc.board, current.showRetired).items.map(item => item.id) });
           return;
         }
         if (key === '0') {
@@ -3312,7 +3371,7 @@ function App({ initial }: { initial: AppState }) {
             const id = hit.item;
             if (id) requestAnimationFrame(() => {
               handleSelect([id]);
-              canvasRef.current?.focus(id);
+              requestAnimationFrame(() => canvasRef.current?.focus(id));
             });
           }
         }} />
@@ -3331,6 +3390,7 @@ function App({ initial }: { initial: AppState }) {
           }}>Clear all transcripts</button>
         </>}>
         <p>Remove {total} entries and their decision source links across all {state.boards.length} boards in this workspace? This cannot be undone.</p>
+        <p>Board recordings are separate. Delete them in Settings &gt; Developer.</p>
         <p>Canvas objects, insights, undo history and published snapshots stay intact.</p>
       </Modal>;
     } else if (modal.type === 'delete-board') {
@@ -3474,8 +3534,9 @@ function App({ initial }: { initial: AppState }) {
     }
   }
 
-  const previewBoard = studio.previewBoard;
-  const isEmptyBoard = board.items.length === 0 && board.edges.length === 0;
+  const previewBoard = useMemo(() => studio.previewBoard && workingBoard(studio.previewBoard, state.showRetired),
+    [studio.previewBoard, state.showRetired]);
+  const isEmptyBoard = visibleBoard.items.length === 0 && visibleBoard.edges.length === 0;
   const addExercise = (exercise: Exercise, topic?: string) => {
     const canvas = canvasRef.current!;
     const addition = instantiate(exercise, canvas.center(), board.items, topic);
@@ -3507,10 +3568,10 @@ function App({ initial }: { initial: AppState }) {
           key={doc.id}
           helperRef={helperRef}
           ref={canvasRef}
-          board={board}
+          board={visibleBoard}
           selected={selected}
           select={handleSelect}
-          change={handleChange}
+          change={next => handleChange(mergeCanvasEdit(board, visibleBoard, next))}
           tool={tool}
           setTool={setTool}
           onZoom={handleZoom}
@@ -3520,19 +3581,25 @@ function App({ initial }: { initial: AppState }) {
       </div>
 
       <div className={`ui-layer${handoffOpen ? ' is-dimmed' : ''}`} aria-hidden={handoffOpen || undefined}>
+        {recording && <div className="capture-badge">
+          Recording board
+          <button type="button" onClick={() => { recorder.mark('Flag'); notify('info', 'Moment flagged in replay.'); }}>Flag moment</button>
+          <button type="button" onClick={() => recorder.stop()} aria-label="Stop board recording"
+            title="Stop recording the board without turning off the mic">Stop</button>
+        </div>}
         {showHint && <Starters insert={addExercise} browse={() => setTemplates(true)} />}
         {templates && <TemplateLibrary insert={addExercise} close={() => setTemplates(false)}
           initialTopic={selected.length === 1 ? board.items.find(item => item.id === selected[0] && item.text.length <= 60)?.text ?? '' : ''} />}
         {navigatorVisible && (
           <Navigator
-            {...{ boards, activeId, board, selected, compact }}
+            {...{ boards, activeId, selected, compact }} board={visibleBoard}
             manage={() => { setDrawer(false); setMenuOpen(true); }}
             onDismiss={() => setDrawer(false)}
             onAdd={() => { handleNewBoard(); setDrawer(false); }}
             onSwitch={id => { if (id !== activeId) handleSwitchBoard(id); setDrawer(false); }}
             onLayer={(id, multi) => {
               setTool('select');
-              handleSelect(multi ? toggleSelection(board.items, selected, id) : [id]);
+              handleSelect(multi ? toggleSelection(visibleBoard.items, selected, id) : [id]);
               if (!multi) canvasRef.current?.focus(id);
               setDrawer(false);
             }}
@@ -3574,7 +3641,7 @@ function App({ initial }: { initial: AppState }) {
                   onKeyDown={onBoardMenuKeyDown}
                 >
                   <div className="menu-heading">Your boards</div>
-                  <div className="board-list">
+                  <div className="board-list" role="group" aria-label="Your boards">
                     {boards.map((entry) => {
                       const active = entry.id === activeId;
                       const count = entry.board.items.length;
@@ -3600,6 +3667,48 @@ function App({ initial }: { initial: AppState }) {
                       );
                     })}
                   </div>
+                  <div className="menu-divider" role="separator" />
+                  <div className="menu-heading">Capture new thoughts as</div>
+                  <div className="capture-styles" role="group" aria-label="Capture style for this board">
+                    {captureStyles.map(style => {
+                      const Icon = style === 'adaptive' ? PenLine : style === 'outline' ? List : ArrowLeftRight;
+                      const name = style[0].toUpperCase() + style.slice(1);
+                      return <button key={style} type="button" role="menuitemradio" aria-checked={readCaptureStyle(doc.captureStyle) === style}
+                        onClick={() => {
+                          dispatch({ type: 'capture-style', style, at: Date.now() });
+                          setMenuOpen(false);
+                          boardTriggerRef.current?.focus();
+                          notify('info', `${name} capture for new thoughts on this board`);
+                        }}>
+                        <Icon size={17} aria-hidden="true"/>{name}
+                      </button>;
+                    })}
+                  </div>
+                  {!isEmptyBoard && <button type="button" role="menuitem" className="menu-action" disabled={studio.busy}
+                    onClick={() => {
+                      const composed = recomposeNotes(board, readCaptureStyle(doc.captureStyle));
+                      setMenuOpen(false);
+                      boardTriggerRef.current?.focus();
+                      if (boardsEqual(composed, board)) {
+                        notify('info', 'No notes to rearrange in this style');
+                        return;
+                      }
+                      dispatch({ type: 'commit', board: { ...composed, items: followArrows(composed.items) },
+                        label: 'Recompose notes', at: Date.now() });
+                      requestAnimationFrame(() => canvasRef.current?.resume());
+                    }}>
+                    <LayoutTemplate size={16} aria-hidden="true"/> Recompose notes in this style
+                  </button>}
+                  {retiredCount > 0 && <button type="button" role="menuitemcheckbox" aria-checked={!!state.showRetired}
+                    className="menu-action" onClick={() => {
+                      dispatch({ type: 'toggle-retired' });
+                      setMenuOpen(false);
+                      boardTriggerRef.current?.focus();
+                      requestAnimationFrame(() => state.showRetired ? canvasRef.current?.resume() : fitBoard());
+                    }}>
+                    {state.showRetired ? <Check size={16} aria-hidden="true"/> : <History size={16} aria-hidden="true"/>}
+                    Show past ideas ({retiredCount})
+                  </button>}
                   <div className="menu-divider" role="separator" />
                   <button type="button" role="menuitem" className="menu-action" onClick={handleNewBoard}>
                     <Plus size={16} strokeWidth={2.1} aria-hidden="true" /> New blank board
@@ -4222,6 +4331,7 @@ function App({ initial }: { initial: AppState }) {
                           const Icon = kindIcon(item.kind);
                           const label = shortText(item.text || 'Untitled thought', 70);
                           const source = sources?.get(item.id);
+                          const details = item.presentation === 'loose' ? noteDetails(item) : [];
                           return (
                             <div key={item.id} className="outline-item" data-linked={source ? true : undefined}>
                               <span className="outline-kind" aria-hidden="true">
@@ -4233,10 +4343,11 @@ function App({ initial }: { initial: AppState }) {
                                 title={item.text}
                                 onClick={() => {
                                   handleSelect([item.id]);
-                                  canvasRef.current?.focus(item.id);
+                                  requestAnimationFrame(() => canvasRef.current?.focus(item.id));
                                 }}
                               >
                                 <span className="outline-text">{label}</span>
+                                {details.length > 0 && <span className="outline-meta">{details.join(' / ')}</span>}
                                 <span className="outline-meta">
                                   <span className="status-chip">
                                     <span
@@ -4257,9 +4368,11 @@ function App({ initial }: { initial: AppState }) {
                                 aria-label={`Edit ${shortText(item.text || 'untitled thought', 28)}`}
                                 onClick={() => {
                                   handleSelect([item.id]);
-                                  canvasRef.current?.focus(item.id);
                                   closePanel(false);
-                                  canvasRef.current?.edit(item.id);
+                                  requestAnimationFrame(() => {
+                                    canvasRef.current?.focus(item.id);
+                                    canvasRef.current?.edit(item.id);
+                                  });
                                 }}
                               >
                                 <Pencil size={14} strokeWidth={2.1} aria-hidden="true" />

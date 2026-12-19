@@ -1,5 +1,65 @@
 # Spoke benchmark results
 
+## Concept capture (offline reconstruction)
+
+The saved Vault responses contain board snapshots, not the original model patches. For this check, changes between the 22 successive raw boards were converted into additions, edits and links using the original final phrases, with references remapped after compression. This is an approximation of the old response stream through the current guards, **not** a fresh model evaluation. No audio was used. It exercises the fallback for repeated feature labels, not live adherence to the new `fields` or `evidence` operations.
+
+| Stage | Stored | Visible | Links | Whole-board scope |
+|---|---:|---:|---:|---:|
+| Earlier composition | 23 | 17 | 2 | 14 |
+| Reconstructed capture | 20 | 14 | 2 | 11 |
+
+Three dashboard fields became one feature. A personal observation moved to considerations. A hesitation did not approve the product analogy. The resulting scope has nine accepted and two open items; the three proposals and six retired items remain outside that scope. The dashboard, final price and no-auto-cancellation constraint survived both local brief and cloud prompt checks. A history question received six past ideas separately from the 14 live items. Ordinary capture excluded the past ideas.
+
+All 63 whole-board and single-item brief comparisons across the three recomposed styles matched the compressed reference. There were no visible item rectangle overlaps. Each project round-tripped; its last item was visible after reload in isolated Chrome at 320, 760 and 1440 CSS pixels. Desktop Adaptive editing and undo were also checked. The 14-item result meets this recording's density target only; the [opt-in synthetic benchmark](../EVALUATION.md#capture-simulations) is available for a separate live provider check.
+
+## Composition replay
+
+The revised canvas was evaluated offline using the 22 saved Nexus responses below. It retained 23 project items and two links, showed 17 current items and kept six rejected alternatives out of the working view. No accepted status was changed to hit the 10-14 item target. That target remains unmet. In particular, the new guard against personal evidence becoming a commitment is not a retroactive correction to the earlier run.
+
+Across Adaptive, Outline and Diagram, 705 turn-level and 72 final recomposition comparisons matched the reference whole-board and individual-item briefs generated with the same brief writer. There were no visible item rectangle intersections. All three project files round-tripped. In the packaged renderer, the latest item was visible on all nine style/viewport combinations at 320, 760 and 1440 CSS pixels. The phone opens the Adaptive project at 69% instead of an 18% overview. These checks measure presentation and scope stability, not whether the model made the right decisions.
+
+Separately, the original caption and final event sequence on the local fallback produced 25 stored items, 23 visible, no overlaps, no duplicate live labels and no style-dependent brief differences. The latest item cleared the controls on all nine layouts. The new Nexus instructions and commitment checks have synthetic regression coverage; no new live conversation or microphone accuracy measurement is included.
+
+The portable Windows archive passed checksum, API, MCP, SQLite backup, browser edit and reload checks. In 100 packaged Chrome trials with a simulated stream, worst per-case p95 times were 16 ms to first local draw, 11 ms for preview and 11.3 ms for the result. All three 1,000-turn soak runs and the 75 ms rendering budget passed. These times exclude recognition, inference and display latency.
+
+## Live Nexus capture replay (before composition changes)
+
+One authorized run of the 22 finalized phrases from the same recording, in order, starting empty. Spoke used the Studio endpoint, rolling memory and Adaptive presentation with `deepseek-v4p1-flash-1214-ultrafast`. No audio, interim captions or images were sent. All 22 requests completed, 19 changed the board and 19 produced a changed streamed preview. These are Studio request counts, not upstream billing records.
+
+| Final board | Original recording | Current local | Live Nexus |
+| --- | ---: | ---: | ---: |
+| Objects, including rejected items | 26 | 25 | 23 |
+| Links | 21 | 0 | 2 |
+| Accepted items | Not recorded | 18 | 13 |
+| Open items | Not recorded | 1 | 1 |
+
+Nexus resolved the pricing change, kept the score tentative and correctly recovered reminders instead of automatic cancellation. It still promoted a hesitation to approval and included a personal anecdote as an accepted note. The deterministic whole-board brief names an earlier question about free access under non-goals despite the accepted free tier. Review before implementation.
+
+The link count met the 0-5 goal, but visible objects exceeded the 10-14 goal. Six rejected items remained visible. Even excluding them leaves 17 items. Ten non-rejected items repeated part of the title in a detail line. Fourteen items contained provider-supplied visual details and retained the same presentation across styles. Replaying the same results locally in all three styles produced zero item rectangle intersections and zero differences in 705 whole-board and single-item brief comparisons to Adaptive, including self-checks. These were not three independent live runs.
+
+Studio completion median was 1.585 s, p95 2.243 s, max 2.320 s. Median time to first changed provider preview was 1.308 s across 19 previewed turns. These sequential timings exclude original speech recognition, queue delay and display. Local parser and presentation alone took a median 0.126 ms over 20 warm replays (440 turns), excluding UI and storage. The computed local board matched the browser replay. One recording cannot establish general accuracy or latency.
+
+## Local capture replay
+
+**Verdict: the local fallback still captures too much for open-ended brainstorming.** The original recording had 165 interim captions, 22 final turns and a final board of 26 objects and 21 links using Parakeet and Nexus. It is historical context, not a controlled comparison to the local interpreter. The ZIP contains no audio. No live inference was performed.
+
+Replayed those events through the browser speech interface at 320x640, 760x900 and 1440x900 with reduced motion. Each run started on an empty board. Numbers below compare the local interpreter before and after the capture and camera fixes, with the same recording and test harness.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Final objects, including rejected material | 33 | 25 |
+| Accepted items | 26 | 18 |
+| Semantic links | 0 | 0 |
+| Last item clear of UI across 9 style/size combinations | 6 | 9 |
+| Adaptive camera changes at 320 / 760 / 1440 px | 18 / 17 / 18 | 18 / 12 / 12 |
+| Outline camera changes | 18 / 18 / 18 | 18 / 11 / 11 |
+| Diagram camera changes | 17 / 17 / 17 | 18 / 18 / 17 |
+
+All nine final boards had zero item rectangle overlaps and zero exact duplicate live labels. The 156 full and single-item brief comparisons against Adaptive matched. Separately, 1,227 brief comparisons using 34 historical Nexus result boards across six scenarios and three styles also matched. These checks measure stability, not factual accuracy.
+
+The working name now stays accepted, a tentative score stays out of accepted scope, and automatic cancellation stays rejected. The fallback still retains a superseded price alongside the latest one and carries a mistranscribed reminder into the brief. All three styles missed the session-specific 10-14 object target. Inspect semantics before approving a handoff. See [replay instructions](../EVALUATION.md#capture-simulations); private inputs and outputs are not included.
+
 ## Voice cycle, December 18
 
 Windows x64, Node 24.14.1. 488 Node checks passed with `node --experimental-strip-types --test --test-concurrency=3 --test-timeout=120000 "*.test.ts" "*.test.mjs"`. All 50 Playwright workflows, 11 Python refinement checks and 525 offline scenarios passed. A follow-up browser regression check confirmed incoming topic links retain their original direction. No live cloud reasoning or direct T3 thread launch was tested.

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spoke | Board style preview</title>
+<style>
+@font-face{font-family:DM;src:url('../node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2');font-weight:100 900}
+@font-face{font-family:Pen;src:url('../node_modules/@fontsource-variable/caveat/files/caveat-latin-wght-normal.woff2');font-weight:400 700}
+:root{--ink:#202531;--blue:#2059bc;--soft:var(--muted-foreground,#586173);--line:var(--border,#d8dce4)}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 DM,var(--font-sans,sans-serif);color:var(--foreground,#202531)}
+main{max-width:730px;margin:0 auto;padding:12px 0}
+h1{font-size:clamp(21px,4vw,27px);letter-spacing:-.045em;line-height:1.18;margin:0}
+p{margin:6px 0 0;color:var(--soft);font-size:14px}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin:17px 0 12px}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:none;border-radius:9px;padding:8px 13px;min-height:42px;font-size:14px;font-weight:600}
+button:hover{border-color:var(--chart-2,#2059bc)}
+button:focus-visible{outline:3px solid var(--ring,#2059bc);outline-offset:2px}
+button[aria-pressed=true]{color:var(--background,#fff);background:var(--foreground,#202531);border-color:transparent}
+nav button{flex:1;white-space:nowrap}
+figure{margin:0;background:#fff;color:var(--ink);border-radius:var(--radius,15px);border:1px solid #d5dae3;overflow:hidden}
+blockquote{margin:0;display:flex;align-items:center;gap:13px;padding:15px 18px;min-height:77px;border-bottom:1px solid #e6e8ed;font-weight:550;font-size:16px}
+blockquote svg{flex:none;width:24px;color:var(--blue)}
+#paper{display:grid;place-items:center;overflow:auto;background:radial-gradient(#cfd6e277 .85px,transparent 1px) center/17px 17px}
+#paper svg{display:block;width:100%;max-width:620px;height:auto;fill:var(--ink);font:550 19px DM,sans-serif}
+.pen{font:600 28px Pen,cursive}
+.small{font-size:16px}
+.title{font-size:26px;font-weight:750}
+.accent{fill:var(--blue)}
+path{stroke:currentColor;stroke-width:2.3;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.blue{color:var(--blue)}
+.marker{stroke:#ffe493;stroke-width:15;opacity:.85}
+figcaption{padding:12px 18px;border-top:1px solid #e6e8ed;color:#4e5665;font-size:14px;min-height:65px}
+footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px}
+footer span{font-size:13px;color:var(--soft)}
+footer div{display:flex;gap:6px}
+[hidden]{display:none!important}
+@media(max-width:530px){nav{display:grid;grid-template-columns:repeat(3,1fr)}button{padding:7px 6px;font-size:13px}nav button:first-child{grid-row:span 2}blockquote{font-size:14px;min-height:94px;padding:12px}#paper{grid-template-columns:minmax(0,1fr)}figcaption{min-height:84px;padding:11px 13px}footer{gap:7px}footer div{width:100%}footer button{padding:8px 13px}}
+@media(prefers-reduced-motion:no-preference){#paper svg{animation:appear .18s ease-out}@keyframes appear{from{opacity:.45;transform:translateY(3px)}}}
+</style>
+</head>
+<body>
+<main>
+<h1>How should Spoke capture your ideas?</h1>
+<p>Try the same thought in different styles. Choose Auto if you’d rather just talk.</p>
+<nav aria-label="Preview a board style">
+  <button aria-pressed="true">Auto</button>
+  <button aria-pressed="false">Whiteboard</button>
+  <button aria-pressed="false">Outline</button>
+  <button aria-pressed="false">Mind map</button>
+  <button aria-pressed="false">Diagram</button>
+</nav>
+<figure>
+  <blockquote><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/></svg><span id="quote"></span></blockquote>
+  <div id="paper" tabindex="0" role="region" aria-label="Example canvas"></div>
+  <figcaption aria-live="polite"></figcaption>
+</figure>
+<footer>
+  <span id="step"></span>
+  <div><button id="back">Back</button><button id="next"></button></div>
+</footer>
+</main>
+<script>
+const buttons = [...document.querySelectorAll('nav button')];
+const paper = document.querySelector('#paper');
+const next = document.querySelector('#next');
+const back = document.querySelector('#back');
+const quotes = [
+  '“Vault should spot recurring payments and remind me before renewal. Maybe by email?”',
+  '“Actually, use in-app reminders instead. Never cancel anything automatically.”',
+  '“Draw just the reminder flow.”'
+];
+const descriptions = [
+  'Starts with a loose sketch. Adds structure when you describe a process or ask for one.',
+  'Short phrases, sketches and emphasis. Space shows which ideas belong together.',
+  'Keep related details under headings. Put unanswered questions on their own line.',
+  'Branch from one topic. A branch means “related to”, not “happens next”.',
+  'Use arrows for an explicit sequence. Keep an undecided delivery channel outside the flow.'
+];
+let style = 0;
+let step = 0;
+function whiteboard() {
+  return `<g class="pen">
+    <path class="marker" d="M42 54Q115 51 220 52"/>
+    <text x="40" y="55" style="font-size:35px">Vault / renewals</text>
+    <g transform="translate(53 101) rotate(-6)">
+      <path d="M0 0Q21 2 58 0L57 58 49 52 41 58 32 52 24 58 15 52 9 58 2 54Z M11 12l29 1M12 24l36-1M12 35h21"/>
+      <path class="blue" d="M40 45q17-15 28 0l-2-9m2 9-9-1m9 10q-13 14-28 2l2 9m-2-9 9-1"/>
+    </g>
+    <text x="28" y="192">spot recurring</text><text x="60" y="220">payments</text>
+    <path class="blue" d="M144 128Q221 73 303 110l-12-15m12 15-19 3"/>
+    <g transform="translate(353 56) rotate(5)">
+      <path d="M0 34Q9 30 8 16Q11-5 28 3Q38 8 37 20L44 34Q21 37 0 34M17 37Q22 49 27 37M20 1V-4"/>
+      <path class="blue" d="M-3 14Q-2 6 2 3M41 2Q46 6 47 12"/>
+    </g>
+    <text x="316" y="137" style="font-size:31px">remind me</text>
+    <text x="303" y="168">before renewal</text>
+    <path class="blue" d="M428 104C290 80 237 173 362 182S556 98 414 99"/>
+    <text x="463" y="216" class="accent" transform="rotate(-5 463 216)">${step ? 'in-app' : 'email?'}</text>
+    <path class="blue" d="M452 207Q429 203 423 184l-3 11m3-11 9 6"/>
+    ${step ? '<text x="166" y="261" style="font-size:25px">Never auto-cancel</text><path d="M165 266l168-3" class="blue"/>' : ''}
+  </g>`;
+}
+function outline() {
+  return `<text class="title" x="66" y="51">Vault / Renewals</text>
+    <path d="M67 68H493" style="stroke:#d4dbe5;stroke-width:1"/>
+    <text x="68" y="104" class="accent">01</text><text x="113" y="104">Detect recurring payments</text>
+    <text x="68" y="145" class="accent">02</text><text x="113" y="145">Remind before renewal</text>
+    <path d="M121 161v18h16" style="stroke:#8c98a9"/>
+    <text x="149" y="185">${step ? 'Channel: in-app' : 'Open question: email?'}</text>
+    ${step ? '<text x="68" y="235" class="accent">Rule</text><text x="125" y="235">Never auto-cancel</text>' : ''}`;
+}
+function map() {
+  return `<g text-anchor="middle">
+    <path class="blue" d="M216 135C154 135 218 61 106 61M339 135C393 135 329 61 444 61M444 61C524 62 551 157 505 157"/>
+    <path d="M33 61H191M337 61H526M406 157H505" style="stroke:#b2cefb;stroke-width:5"/>
+    <text x="112" y="27">Detect recurring</text><text x="112" y="50">payments</text>
+    <text x="433" y="27">Remind before</text><text x="433" y="50">renewal</text>
+    ${step ? '<path d="M252 166Q255 237 212 237H42" class="blue"/><text x="125" y="226">Never auto-cancel</text>' : ''}
+    <rect x="195" y="105" width="166" height="68" rx="32" fill="#fff0b6"/>
+    <text x="278" y="134" style="font-weight:750">Vault</text><text x="278" y="155" class="small">Renewals</text>
+    <text x="455" y="145">${step ? 'In-app' : 'Email?'}</text>
+  </g>`;
+}
+function flow() {
+  return `<text x="52" y="51" class="title">Vault / Renewal flow</text>
+    <g text-anchor="middle">
+    <rect x="46" y="95" width="188" height="80" rx="11" fill="#e9f1ff" stroke="#759cd6"/>
+    <text x="140" y="127">Detect recurring</text><text x="140" y="151">payment</text>
+    <path class="blue" d="M246 135H308l-10-7m10 7-10 7"/>
+    <rect x="320" y="95" width="197" height="80" rx="11" fill="#fff2c4" stroke="#c9a44e"/>
+    <text x="419" y="127">${step ? 'Remind in-app' : 'Send reminder'}</text><text x="419" y="151">before renewal</text>
+    <text x="280" y="229" class="accent">${step ? 'Rule: never auto-cancel' : 'Open question: use email?'}</text></g>`;
+}
+function render() {
+  const active = step === 2 ? 4 : style || 1;
+  const name = buttons[style].textContent;
+  buttons.forEach((button, i) => button.setAttribute('aria-pressed', i === style));
+  document.querySelector('#quote').textContent = quotes[step];
+  const draw = [null, whiteboard, outline, map, flow][active];
+  const summary = `Vault detects recurring payments and sends reminders before renewal. ${step ? 'In-app only. Never auto-cancel.' : 'Email is undecided.'}`;
+  paper.innerHTML = `<svg viewBox="0 0 560 282" role="img" aria-label="${buttons[active].textContent}: ${summary}">${draw()}</svg>`;
+  paper.scrollLeft = 0;
+  document.querySelector('figcaption').textContent = step === 2
+    ? `One request, one diagram. Only the reminder flow is shown here. Your starting style stays ${name}.`
+    : step === 1
+      ? 'Same idea, corrected in place. Email is out, in-app is in, and automatic cancellation is explicitly excluded.'
+      : descriptions[style];
+  document.querySelector('#step').textContent = `Sample ${step + 1} of 3 · Preview only`;
+  back.hidden = !step;
+  next.textContent = ['Try a correction →', 'Ask for a diagram →', 'Start over'][step];
+}
+buttons.forEach((button, i) => button.onclick = () => { style = i; render(); });
+next.onclick = () => { step = (step + 1) % quotes.length; render(); };
+back.onclick = () => { step--; render(); if (!step) next.focus(); };
+render();
+</script>
+</body>
+</html>

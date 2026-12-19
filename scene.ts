@@ -1,6 +1,6 @@
 import type { Board, Item } from './model.ts'
 import { drawItem } from './art.ts'
-import { routeEdge, routeExtent, routeLabel, type Route } from './routing.ts'
+import { boardRoutes, labelPlacer, routeExtent, type Route } from './routing.ts'
 
 export { routeEdge, portPoint } from './routing.ts'
 import { loadImage } from './boardImages.ts'
@@ -109,21 +109,39 @@ export function arrowHead(c: CanvasRenderingContext2D, ex: number, ey: number, c
   c.restore()
 }
 
-function edgeLabel(c: CanvasRenderingContext2D, text: string, mx: number, my: number, px: number, base: number): void {
-  const fs = base / px
+function edgeLabel(c: CanvasRenderingContext2D, text: string, route: Route, place: ReturnType<typeof labelPlacer>, fs: number): void {
   const label = ellipsize(c, text, 140 * fs / 12, fs, 600)
   if (!label) return
   const tw = c.measureText(label).width
-  const pw = tw + fs * 1.5
+  let pw = tw + fs
   const ph = fs * 1.72
-  rrPath(c, mx - pw / 2, my - ph / 2, pw, ph, ph / 2)
+  let center = place(route, pw, ph)
+  let rows = [label]
+  if (!center && label.includes(' ')) {
+    const words = label.split(' ')
+    let best = tw
+    for (let i = 1; i < words.length; i++) {
+      const pair = [words.slice(0, i).join(' '), words.slice(i).join(' ')]
+      const width = Math.max(...pair.map(row => c.measureText(row).width))
+      if (width < best) {
+        rows = pair
+        best = width
+      }
+    }
+    pw = best + fs
+    center = place(route, pw, ph + fs)
+  }
+  if (!center) return
+  const { x: mx, y: my } = center
+  const height = ph + (rows.length - 1) * fs
+  rrPath(c, mx - pw / 2, my - height / 2, pw, height, fs / 2)
   c.fillStyle = '#FFFFFF'
   c.fill()
   c.save()
   c.fillStyle = MUTED
   c.textAlign = 'center'
   c.textBaseline = 'middle'
-  c.fillText(label, mx, my + fs * 0.05)
+  rows.forEach((row, i) => c.fillText(row, mx, my + fs * (0.05 + i - (rows.length - 1) / 2)))
   c.restore()
 }
 
@@ -166,8 +184,8 @@ function groupHeadings(c: CanvasRenderingContext2D, board: Board, px: number, ba
   c.restore()
 }
 
-export function paint(c: CanvasRenderingContext2D, board: Board, fading?: Set<string>, editingId?: string): void {
-  paintBoard(c, board, false, false, undefined, fading, editingId)
+export function paint(c: CanvasRenderingContext2D, board: Board, fading?: Set<string>, editingId?: string, context?: Board): void {
+  paintBoard(c, board, false, false, context, fading, editingId)
 }
 
 export function paintGhost(c: CanvasRenderingContext2D, board: Board, context?: Board): void {
@@ -177,11 +195,38 @@ export function paintGhost(c: CanvasRenderingContext2D, board: Board, context?: 
   c.restore()
 }
 
+const routed = new WeakMap<Board, Map<string, Route>>()
+
+function routesFor(board: Board) {
+  const previous = routed.get(board)
+  if (previous) return previous
+  const routes = boardRoutes(board)
+  routed.set(board, routes)
+  return routes
+}
+
 function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, ghost: boolean, resolve?: Board, fading?: Set<string>, editingId?: string): void {
   const view = viewRect(c, VIEW_BUFFER)
   const m = c.getTransform()
   const px = Math.abs(Math.hypot(m.a, m.b)) || 1
   const lod = !full && !ghost && board.items.length > LOD_MIN_ITEMS && px < LOD_MAX_PX
+  const rings = new Map<string, Item[]>()
+  for (const item of board.items) {
+    if (!item.enclosure) continue
+    if (!rings.has(item.enclosure)) rings.set(item.enclosure, [])
+    rings.get(item.enclosure)!.push(item)
+  }
+  if (rings.size) {
+    c.save()
+    c.strokeStyle = ULTRAMARINE
+    c.lineWidth = 2.4
+    for (const members of rings.values()) {
+      const { x, y, w, h } = bounds(members)
+      rrPath(c, x - 9, y - 9, w + 18, h + 18, Math.min(44, w / 3, h / 3))
+      c.stroke()
+    }
+    c.restore()
+  }
   if (!ghost && !full) {
     const frames = new Map<string, { name: string, items: Item[], level: number }>()
     for (const item of board.items) {
@@ -207,8 +252,9 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
     }
   }
   if (!ghost && !lod && px >= 0.45 && px <= 4) groupHeadings(c, board, px, full ? 10.5 * px : 10.5)
-  const byId = new Map<string, Item>()
-  for (const n of (resolve ?? board).items) byId.set(n.id, n)
+  const items = resolve?.items ?? board.items
+  const routes = routesFor(resolve ?? board)
+  const labels = []
   c.save()
   c.lineCap = 'round'
   c.lineJoin = 'round'
@@ -223,10 +269,9 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
   for (let k = 0; k < board.edges.length; k++) {
     const e = board.edges[k]
     if (!e) continue
-    const a = byId.get(e.from), b = byId.get(e.to)
-    if (!a || !b || a === b) continue
+    const route = routes.get(e.id)
+    if (!route) continue
     if (fading?.size) c.globalAlpha = fading.has(e.id) || fading.has(e.from) || fading.has(e.to) ? .25 : 1
-    const route = routeEdge(a, b, e, board.items)
     const ext = routeExtent(route)
     if (view && !overlaps(
       view,
@@ -236,12 +281,25 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
       ext.y1 + ARROW_BUFFER,
     )) continue
     traceRoute(c, route)
+    if (!ghost && !lod && routes.size > 1) {
+      c.save()
+      c.strokeStyle = '#ffffff'
+      c.lineWidth = 5
+      c.stroke()
+      c.restore()
+    }
     c.stroke()
     const tail = routeTail(route)
     arrowHead(c, route.ex, route.ey, tail.x, tail.y)
     if (!ghost && !lod && e.label && px >= 0.5) {
-      const mid = routeLabel(route)
-      edgeLabel(c, e.label, mid.x, mid.y, px, full ? 12 * px : 12)
+      labels.push({ route, text: e.label, alpha: c.globalAlpha })
+    }
+  }
+  if (labels.length) {
+    const place = labelPlacer(items, [...routes.values()])
+    for (const { route, text, alpha } of labels) {
+      c.globalAlpha = alpha
+      edgeLabel(c, text, route, place, full ? 12 : 12 / px)
     }
   }
   c.restore()
@@ -254,7 +312,7 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
       c.filter = 'grayscale(1)'
       drawItem(c, n)
       c.restore()
-    } else if (lod && !['image', 'ink', 'arrow', 'text', 'ellipse', 'decision', 'note', 'card'].includes(n.kind)) drawLodItem(c, n, px)
+    } else if (lod && !n.presentation && !n.emphasis && !['image', 'ink', 'arrow', 'text', 'ellipse', 'decision', 'note', 'card'].includes(n.kind)) drawLodItem(c, n, px)
     else drawItem(c, n, ghost)
   }
 }
@@ -344,22 +402,28 @@ async function fontsReady(): Promise<void> {
   }
 }
 
-export async function exportPNG(board: Board): Promise<Blob> {
-  await Promise.all(board.items.map(item => item.imageId && loadImage(item.imageId)))
-  await fontsReady()
-  const b = bounds(board.items)
-  const byId = new Map(board.items.map(item => [item.id, item]))
+export function drawingBounds(board: Board, items = board.items) {
+  const b = bounds(items)
+  const ids = items === board.items ? null : new Set(items.map(item => item.id))
+  const routes = routesFor(board)
   for (const edge of board.edges) {
-    if (!edge.startPort && !edge.endPort) continue
-    const from = byId.get(edge.from), to = byId.get(edge.to)
-    if (!from || !to) continue
-    const ext = routeExtent(routeEdge(from, to, edge, board.items))
+    if (ids && (!ids.has(edge.from) || !ids.has(edge.to))) continue
+    const route = routes.get(edge.id)
+    if (!route) continue
+    const ext = routeExtent(route)
     const x = Math.min(b.x, ext.x0), y = Math.min(b.y, ext.y0)
     b.w = Math.max(b.x + b.w, ext.x1) - x
     b.h = Math.max(b.y + b.h, ext.y1) - y
     b.x = x
     b.y = y
   }
+  return b
+}
+
+export async function exportPNG(board: Board): Promise<Blob> {
+  await Promise.all(board.items.map(item => item.imageId && loadImage(item.imageId)))
+  await fontsReady()
+  const b = drawingBounds(board)
   const worldW = Math.max(1, b.w + EXPORT_PAD * 2)
   const worldH = Math.max(1, b.h + EXPORT_PAD * 2)
   const longest = Math.max(worldW, worldH)

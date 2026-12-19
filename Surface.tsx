@@ -1,8 +1,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as RMouseEvent, PointerEvent as RPointerEvent, RefObject } from "react";
 import { placeHelperBar, watchHelperBar } from "./helperBar.ts";
-import { arrowHead, bounds, paint, paintGhost, portPoint, routeEdge, traceRoute } from "./scene.ts";
-import { routeHit } from "./routing.ts";
+import { arrowHead, bounds, drawingBounds, paint, paintGhost, portPoint, routeEdge, traceRoute } from "./scene.ts";
+import { boardRoutes, routeHit, type Route } from "./routing.ts";
 import { snapMove, type Guide, type Spacing } from "./snapping.ts";
 import { edgePan, minimapCam, minimapHit, minimapLayout, minimapPoint, mixCam, type Cam as CamState, type Minimap } from "./camera.ts";
 import type { EditorPrefs } from "./EditorSettings.tsx";
@@ -15,6 +15,7 @@ export { exportPNG } from "./scene.ts";
 
 export type CanvasHandle = {
   fit(): void;
+  resume(): void;
   fitItems(items: Item[]): void;
   zoomBy(factor: number): void;
   focus(id: string): void;
@@ -39,7 +40,7 @@ type Cam = { x: number; y: number; k: number };
 type Pt = { x: number; y: number };
 type Editor = { id: string; text: string; fresh?: Item };
 type Patch = Partial<Pick<Item, 'x' | 'y' | 'w' | 'h' | 'labelPosition'>>;
-const simpleLabel = (item: Item) => (!item.visual && ["note", "card", "ellipse", "decision", "text"].includes(item.kind))
+const simpleLabel = (item: Item) => !!item.presentation || (!item.visual && ["note", "card", "ellipse", "decision", "text"].includes(item.kind))
   || (item.visual?.shape === "note" && !item.visual.lines?.length);
 const grow = (c: CanvasRenderingContext2D, item: Item) => {
   if (!item.text) return item;
@@ -85,18 +86,7 @@ const SPRING_WD = SPRING_W0 * Math.sqrt(1 - SPRING_ZETA * SPRING_ZETA);
 const springAt = (t: number) =>
   1 - Math.exp(-SPRING_ZETA * SPRING_W0 * t) * (Math.cos(SPRING_WD * t) + ((SPRING_ZETA * SPRING_W0) / SPRING_WD) * Math.sin(SPRING_WD * t));
 const FLY_END = springAt(0.3);
-const edgeCurve = (b: Board) => {
-  const byId = new Map<string, Item>();
-  for (const n of b.items) byId.set(n.id, n);
-  const out = [];
-  for (const e of b.edges) {
-    const a = byId.get(e.from);
-    const z = byId.get(e.to);
-    if (!a || !z || a === z) continue;
-    out.push({ id: e.id, ...routeEdge(a, z, e, b.items) });
-  }
-  return out;
-};
+const edgeCurve = (b: Board) => Array.from(boardRoutes(b), ([id, route]) => ({ id, ...route }));
 
 function shape(kind: string, start: Pt, end: Pt, preview = false): Item {
   const click = !preview && start.x === end.x && start.y === end.y;
@@ -148,7 +138,7 @@ export function followArrows(items: Item[]) {
   });
 }
 
-function firstView(canvas: HTMLCanvasElement, items: Item[], w: number, h: number, zoom: number): Cam | null {
+function captureArea(canvas: HTMLCanvasElement, w: number, h: number) {
   const m = margins(w);
   let top = Math.min(m.t, h * .32), bottom = h - Math.min(m.b, h * .32);
   const chat = document.getElementById("board-chat");
@@ -159,6 +149,12 @@ function firstView(canvas: HTMLCanvasElement, items: Item[], w: number, h: numbe
     if (above - top >= bottom - below) bottom = Math.min(bottom, above);
     else top = Math.max(top, below);
   }
+  return { ...m, top, bottom };
+}
+
+function firstView(canvas: HTMLCanvasElement, items: Item[], w: number, h: number, zoom: number): Cam | null {
+  const m = captureArea(canvas, w, h);
+  const { top, bottom } = m;
   if (bottom - top < 60 || w <= m.l + m.r) return null;
   const box = bounds(items);
   const k = clampK(Math.min(zoom, (w - m.l - m.r) / Math.max(1, box.w), (bottom - top) / Math.max(1, box.h)));
@@ -185,6 +181,7 @@ function previewChanges(board: Board, preview: Board): Board {
     const old = currentItems.get(item.id);
     return !old || old.x !== item.x || old.y !== item.y || old.w !== item.w || old.h !== item.h ||
       old.text !== item.text || old.status !== item.status || old.kind !== item.kind || old.group !== item.group ||
+      old.presentation !== item.presentation || old.emphasis !== item.emphasis ||
       old.color !== item.color || JSON.stringify(old.visual) !== JSON.stringify(item.visual);
   });
   const changed = new Set(items.map(item => item.id));
@@ -327,10 +324,10 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       ctx.save();
       ctx.filter = "grayscale(1)";
       ctx.globalAlpha = Math.min(1, (fade.until - now) / 155);
-      paintGhost(ctx, fade.board, { items: [...b.items, ...fade.board.items], edges: [] });
+      paintGhost(ctx, fade.board, { items: [...b.items, ...fade.board.items], edges: fade.board.edges });
       ctx.restore();
     }
-    paint(ctx, painted, dg?.t === "erase" ? dg.ids : undefined, editing?.id);
+    paint(ctx, painted, dg?.t === "erase" ? dg.ids : undefined, editing?.id, ghostContext ?? undefined);
     firstDraft.current = null;
     if (ghost && ghostContext) {
       ctx.save();
@@ -349,6 +346,13 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     if (dg?.t === "ink" && dg.points.length > 1) drawItem(ctx, strokeItem(dg.points, "ink"));
     ctx.restore();
     const S = (x: number, y: number): Pt => ({ x: (x - cam.x) * cam.k, y: (y - cam.y) * cam.k });
+    const traceScreen = (route: Route) => {
+      ctx.save();
+      ctx.scale(cam.k, cam.k);
+      ctx.translate(-cam.x, -cam.y);
+      traceRoute(ctx, route);
+      ctx.restore();
+    };
     const sel = editing ? [] : selRef.current;
     ctx.lineCap = "round";
     const selEdges = sel.filter((id) => b.edges.some((e) => e.id === id));
@@ -359,7 +363,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
         if (!selEdges.includes(c.id)) continue;
         const p = S(c.sx, c.sy);
         const z = S(c.ex, c.ey);
-        traceRoute(ctx, { ...c, pts: c.pts?.map((pt) => S(pt.x, pt.y)) });
+        traceScreen(c);
         ctx.stroke();
         if (sel.length === 1) {
           ctx.fillStyle = "#fff";
@@ -421,7 +425,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       if (source && ti) {
         const curve = routeEdge(source, ti, dg, b.items);
         const start = S(curve.sx, curve.sy), end = S(curve.ex, curve.ey);
-        traceRoute(ctx, { ...curve, pts: curve.pts?.map((pt) => S(pt.x, pt.y)) });
+        traceScreen(curve);
         ctx.stroke();
         const tail = curve.pts && curve.pts.length >= 2 ? S(curve.pts[curve.pts.length - 2].x, curve.pts[curve.pts.length - 2].y) : S(curve.tx, curve.ty);
         if (dg.reverse) arrowHead(ctx, start.x, start.y, tail.x, tail.y);
@@ -512,7 +516,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       }
       ctx.restore();
     }
-    const mm = minimapLayout({ w, h }, cam, bounds(b.items));
+    const mm = w >= 480 ? minimapLayout({ w, h }, cam, bounds(b.items)) : null;
     minimapRef.current = mm;
     if (mm) {
       const ox = mm.x + (mm.w - mm.world.w * mm.scale) / 2;
@@ -607,6 +611,10 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
   }, [schedule, reduced]);
 
   const fit = useCallback((items = boardRef.current.items) => {
+    cancelAnimationFrame(camAnim.current);
+    camAnim.current = 0;
+    cancelAnimationFrame(zoomFrame.current);
+    zoomFrame.current = 0;
     const { w, h } = sizeRef.current;
     if (w < 1 || h < 1) return;
     if (!items.length) {
@@ -616,7 +624,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       return;
     }
     const m = margins(w);
-    const bb = bounds(items);
+    const bb = drawingBounds(boardRef.current, items);
     const aw = Math.max(40, w - m.l - m.r);
     const ah = Math.max(40, h - m.t - m.b);
     const cap = items.length === 1 ? 1.35 : 3;
@@ -625,6 +633,36 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     zoomRef.current(k);
     schedule();
   }, [schedule]);
+
+  const resume = useCallback(() => {
+    const { items } = boardRef.current;
+    const { w, h } = sizeRef.current;
+    const last = items.at(-1);
+    if (!last?.presentation || items.length === 1 || !canvasRef.current) return fit();
+    const area = captureArea(canvasRef.current, w, h);
+    const limit = w < 480 && last.presentation === "loose" ? .7 : .75;
+    let start = items.length - 1;
+    let cluster = last;
+    for (let i = items.length - 2; i >= 0; i--) {
+      const item = items[i];
+      const box = bounds([cluster, item]);
+      if (box.w * limit > w - area.l - area.r || box.h * limit > area.bottom - area.top) break;
+      cluster = { ...cluster, ...box };
+      start = i;
+    }
+    if (!start) return fit();
+    const box = drawingBounds(boardRef.current, items.slice(start));
+    const padding = w < 480 ? 26 : 16;
+    const focus = { ...cluster, ...box, x: box.x - padding, w: box.w + padding * 2 };
+    const camera = firstView(canvasRef.current, [focus], w, h, 1);
+    if (!camera) return fit();
+    cancelAnimationFrame(camAnim.current);
+    cancelAnimationFrame(zoomFrame.current);
+    camAnim.current = zoomFrame.current = 0;
+    camRef.current = camera;
+    zoomRef.current(camera.k);
+    schedule();
+  }, [fit, schedule]);
 
   const zoomAt = useCallback((sx: number, sy: number, f: number) => {
     cancelAnimationFrame(camAnim.current);
@@ -669,23 +707,29 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
 
   const reveal = useCallback((items: Item[]) => {
     const { w, h } = sizeRef.current;
-    if (w < 1 || h < 1 || !items.length) return;
+    const canvas = canvasRef.current;
+    if (w < 1 || h < 1 || !items.length || !canvas) return;
     const c = camRef.current;
-    const a = margins(w);
+    const a = captureArea(canvas, w, h);
     const l = c.x + a.l / c.k;
-    const t = c.y + a.t / c.k;
+    const t = c.y + a.top / c.k;
     const r = c.x + (w - a.r) / c.k;
-    const bt = c.y + (h - a.b) / c.k;
+    const bt = c.y + a.bottom / c.k;
     const bb = bounds(items);
     if (bb.x >= l && bb.y >= t && bb.x + bb.w <= r && bb.y + bb.h <= bt) return;
     const pad = 16 / c.k;
-    if (bb.w > r - l - pad * 2 || bb.h > bt - t - pad * 2) {
-      fit();
+    if (bb.w > r - l || bb.h > bt - t) {
+      const view = firstView(canvas, items, w, h, c.k);
+      if (view) flyTo(view);
       return;
     }
-    camRef.current = { x: c.x + bb.x + bb.w / 2 - (l + r) / 2, y: c.y + bb.y + bb.h / 2 - (t + bt) / 2, k: c.k };
-    schedule();
-  }, [fit, schedule]);
+    const padX = Math.min(pad, (r - l - bb.w) / 2);
+    const notes = items.every(item => item.presentation === 'loose' || item.presentation === 'outline');
+    const padY = Math.min(notes ? (bt - t) / 3 : pad, (bt - t - bb.h) / 2);
+    const dx = Math.min(0, bb.x - l - padX) + Math.max(0, bb.x + bb.w - r + padX);
+    const dy = Math.min(0, bb.y - t - padY) + Math.max(0, bb.y + bb.h - bt + padY);
+    flyTo({ x: c.x + dx, y: c.y + dy, k: c.k });
+  }, [flyTo]);
 
   const center = useCallback((): Pt => {
     const { w, h } = sizeRef.current;
@@ -740,7 +784,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       cv.height = Math.round(h * dpr);
       sizeRef.current = { w, h, d: dpr };
       if (!previous.w || !previous.h) {
-        fit();
+        resume();
       } else {
         const cam = camRef.current;
         cam.x += (previous.w - w) / (2 * cam.k);
@@ -757,22 +801,23 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       alive = false;
       ro.disconnect();
     };
-  }, [fit, schedule]);
+  }, [resume, schedule]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     boardRef.current = board;
     const seen = seenRef.current;
     seenRef.current = new Set(board.items.map((i) => i.id));
     const fresh = seen ? board.items.filter((i) => !seen.has(i.id)) : [];
     if (fresh.length) {
-      if (firstDraft.current && !seen?.size && canvasRef.current) {
+      if (!seen?.size && canvasRef.current && (firstDraft.current || fresh.some(item => item.presentation))) {
         const { w, h } = sizeRef.current;
         const view = firstView(canvasRef.current, fresh, w, h, camRef.current.k);
         firstDraft.current = null;
         if (view) {
           camRef.current = view;
           zoomRef.current(view.k);
-          schedule();
+          cancelAnimationFrame(rafRef.current);
+          draw();
           return;
         }
       }
@@ -781,13 +826,13 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       reveal(fresh);
     }
     schedule();
-  }, [board, reveal, schedule, reduced]);
+  }, [board, reveal, schedule, reduced, draw]);
   useEffect(() => {
     selRef.current = selected;
     schedule();
     if (helperRef.current) return watchHelperBar(helperRef.current, schedule);
   }, [selected, schedule, helperRef]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     schedule();
   }, [changes, settings.grid, schedule]);
   useEffect(() => () => {
@@ -883,10 +928,10 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     window.addEventListener('spoke:image', schedule);
     return () => window.removeEventListener('spoke:image', schedule);
   }, [schedule]);
-  useImperativeHandle(ref, () => ({ fit, fitItems: fit, zoomBy, focus, edit: openEditor, center, point(clientX, clientY) {
+  useImperativeHandle(ref, () => ({ fit, resume, fitItems: fit, zoomBy, focus, edit: openEditor, center, point(clientX, clientY) {
     const p = local({ clientX, clientY });
     return toWorld(p.x, p.y);
-  } }), [fit, zoomBy, focus, openEditor, center]);
+  } }), [fit, resume, zoomBy, focus, openEditor, center]);
 
   const hitItem = (w: Pt): Item | undefined => {
     const items = boardRef.current.items;
@@ -1134,7 +1179,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     }
     const hit = hitItem(w) ?? (touch && port && it && sel.includes(it.id) ? it : undefined);
     if (hit) {
-      if (sel.length === 1 && sel[0] === hit.id && !e.shiftKey && hit.text && simpleLabel(hit) && hit.kind !== "text") {
+      if (sel.length === 1 && sel[0] === hit.id && !e.shiftKey && hit.text && simpleLabel(hit) && hit.kind !== "text" && hit.presentation !== "outline" && hit.presentation !== "loose") {
         const layout = labelLayout(cv.getContext("2d")!, hit);
         if (Math.abs(w.x - hit.x - hit.w / 2 - layout.dx) <= layout.content / 2 + 3 &&
             Math.abs(w.y - hit.y - hit.h / 2 - layout.dy) <= layout.height / 2 + 2) {
@@ -1384,7 +1429,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
   const context = canvasRef.current?.getContext("2d");
   const edItem = original && editor && context ? grow(context, { ...original, text: editor.text }) : undefined;
   const layout = edItem && context ? labelLayout(context, edItem) : undefined;
-  const title = edItem && context ? titleBox(context, edItem) : undefined;
+  const title = edItem && context && !edItem.presentation ? titleBox(context, edItem) : undefined;
   const fieldStyle = edItem && layout
     ? {
         position: "absolute" as const,
@@ -1405,8 +1450,8 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
         resize: "none" as const,
         background: "transparent",
         caretColor: ACCENT,
-        color: edItem.visual?.shape === "terminal" ? "#dce8ff" : INK,
-        textAlign: title?.align ?? "center" as const,
+        color: !edItem.presentation && edItem.visual?.shape === "terminal" ? "#dce8ff" : INK,
+        textAlign: edItem.presentation === "outline" || edItem.presentation === "loose" ? "left" as const : title?.align ?? "center" as const,
         font: title ? `${title.weight} ${title.px}px/${title.lh} ${UI_FONT}` : `${layout.weight} ${layout.px}px/1.24 ${UI_FONT}`,
       }
     : undefined;

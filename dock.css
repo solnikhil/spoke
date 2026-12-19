@@ -23,6 +23,14 @@
 .brand-meta { padding-right: 9px; }
 .pill-group:first-child { padding-right: 5px; }
 .board-menu { top: 40px; }
+.capture-styles { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 3px; padding: 3px 5px; }
+.capture-styles button {
+  display: grid; justify-items: center; gap: 5px; padding: 8px 0; font-size: 12px; font-weight: 550;
+  color: var(--ink-soft); border-radius: 8px;
+}
+.capture-styles button:hover { background: #f5f6f9; }
+.capture-styles button[aria-checked="true"] { color: #2349b8; background: #eaf0ff; }
+.capture-styles button:focus-visible { outline: 2px solid var(--ultra); outline-offset: -2px; }
 .board-menu .board-option.is-active {
   background: var(--active-fill);
   border-color: transparent;
@@ -124,12 +132,18 @@
   display: grid; justify-items: center; gap: 22px; font-size: 13px; color: #686970; text-align: center;
   width: min(460px,calc(var(--area) - 24px)); pointer-events: none;
 }
+.starter-intro h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 650; color: var(--ink); letter-spacing: -.05em; margin: 0; }
+.starter-intro p { margin: 8px auto 0; line-height: 1.45; font-size: 14px; color: var(--ink-soft); }
 .starter-row { display: flex; gap: 15px; width: 100%; justify-content: center; }
 .starter-row button {
   display: grid; gap: 11px; justify-items: center; width: 30%; padding: 12px 4px;
   color: #2b2b30; font-size: 14px; font-weight: 570; border-radius: 15px; pointer-events: auto;
 }
-.starter-row svg { width: min(100%,110px); transition: transform var(--motion-open); }
+.starter-row svg { width: min(100%,78px); transition: transform var(--motion-open); }
+.app .ui-layer > .starters { gap: 12px; top: 44%; }
+@media (max-height: 719px) {
+  .starter-intro { display: none; }
+}
 .starter-row button:hover { background: #f6f7f9; }
 .starter-row button:hover svg { transform: rotate(-4deg) translateY(-4px); }
 .app:has(.stage textarea) .starters { display: none; }

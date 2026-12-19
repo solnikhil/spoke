@@ -236,6 +236,10 @@ function QuickStart() {
 
 export function Starters({ insert, browse }: { insert: Insert; browse: () => void }) {
   return <div className="starters" role="region" aria-label="Welcome to Spoke">
+    <div className="starter-intro">
+      <h1>Think out loud.</h1>
+      <p>Start with a thought. Ask for a list or a diagram anytime.</p>
+    </div>
     <div className="starter-row">
       {exercises.slice(0, 3).map((exercise, i) => <button key={exercise.id} onClick={() => insert(exercise)}>
         <svg viewBox="0 0 118 80" fill="none" stroke="#27262b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

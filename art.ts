@@ -1,5 +1,7 @@
 import type { Board, Item } from './model.ts';
 import { paintImage } from './boardImages.ts';
+import { noteLabel } from './capture.ts';
+import { fieldList } from './concepts.ts';
 import {
   APRICOT,
   AQUA,
@@ -51,15 +53,19 @@ function cardShell(c: CanvasRenderingContext2D, x: number, y: number, w: number,
 }
 
 export function labelLayout(c: CanvasRenderingContext2D, item: Item) {
-  const text = item.kind === 'text';
-  const note = item.kind === 'note';
-  const factor = item.kind === 'decision' ? .52 : item.kind === 'ellipse' ? .7 : 1;
-  const inset = text ? 5 : 10;
+  const loose = item.presentation === 'loose';
+  const outline = item.presentation === 'outline';
+  const text = !item.presentation && item.kind === 'text';
+  const note = !item.presentation && item.kind === 'note';
+  const factor = item.presentation ? 1 : item.kind === 'decision' ? .52 : item.kind === 'ellipse' ? .7 : 1;
+  const inset = outline || loose ? 21 : text ? 5 : 10;
   const width = Math.max(14, item.w * factor - inset * 2);
-  const weight = note || text ? 500 : 530;
-  let px = text ? 20 : note ? 19 : 18;
+  const heading = loose && item.kind === 'goal' && item.status === 'accepted';
+  const weight = heading || (item.kind === 'decision' && item.presentation) ? 700 : note || text || loose ? 500 : 530;
+  let px = heading ? 30 : loose ? (item.kind === 'decision' ? 22 : 20) : text ? 20 : note ? 19 : 18;
   let lines = wrapText(c, item.text, width, px, weight, Infinity);
-  while (!text && px > (note ? 10 : 12) && lines.length * px * 1.24 > item.h * factor - inset * 2) {
+  const padY = outline || loose ? 7 : inset;
+  while (!text && px > (note ? 10 : 12) && lines.length * px * 1.24 > item.h * factor - padY * 2) {
     lines = wrapText(c, item.text, width, --px, weight, Infinity);
   }
   const height = lines.length * px * 1.24;
@@ -68,21 +74,31 @@ export function labelLayout(c: CanvasRenderingContext2D, item: Item) {
   const rangeY = Math.max(0, (item.h * factor - inset * 2 - height) / 2);
   const dx = (item.labelPosition?.x ?? 0) * rangeX;
   const dy = (item.labelPosition?.y ?? 0) * rangeY;
-  return { width, height, content, rangeX, rangeY, dx, dy, px, weight, lines, minHeight: Math.ceil((height + inset * 2) / factor) };
+  return { width, height, content, rangeX, rangeY, dx, dy, px, weight, lines, minHeight: Math.ceil((height + padY * 2) / factor) };
 }
 
-function label(c: CanvasRenderingContext2D, item: Item, cut: boolean, color = INK) {
+function label(c: CanvasRenderingContext2D, item: Item, cut: boolean, color = INK, subject?: string) {
   if (!item.text) return;
   const layout = labelLayout(c, item);
   c.save();
   c.fillStyle = color;
-  c.textAlign = 'center';
+  const left = item.presentation === 'outline' || item.presentation === 'loose';
+  c.textAlign = left ? 'left' : 'center';
   c.textBaseline = 'middle';
-  const x = item.x + layout.dx;
+  const x = left ? item.x - layout.width / 2 : item.x + layout.dx;
   let y = item.y + layout.dy - layout.height / 2 + layout.px * .66;
-  for (const line of layout.lines) {
+  const titleLines = subject ? wrapText(c, subject, layout.width, layout.px, layout.weight, Infinity).length : 0;
+  for (const [index, line] of layout.lines.entries()) {
+    if (subject) {
+      const title = index < titleLines;
+      c.font = uiFont(layout.px, title ? 700 : layout.weight);
+      c.fillStyle = title || color !== INK ? color : '#464b56';
+    }
     c.fillText(line, x, y);
-    if (cut) strikeLine(c, x, y, c.measureText(line).width, color, layout.px);
+    if (cut) {
+      const length = c.measureText(line).width;
+      strikeLine(c, left ? x + length / 2 : x, y, length, color, layout.px);
+    }
     y += layout.px * 1.24;
   }
   c.restore();
@@ -254,7 +270,7 @@ export function drawItem(c: CanvasRenderingContext2D, topLeft: Item, ghost = fal
   if (dim) c.globalAlpha *= 0.55;
   const v = visualOf(n);
   let boxed = true;
-  if (editing) n.text = '';
+  n.text = editing ? '' : noteLabel(n);
   if (n.imageId) {
     paintImage(c, topLeft);
   } else if (kind === 'ink' || kind === 'arrow') {
@@ -264,6 +280,36 @@ export function drawItem(c: CanvasRenderingContext2D, topLeft: Item, ghost = fal
     c.strokeStyle = n.color.toLowerCase() === '#25262b' ? n.color : mixHex(INK, accent, .75);
     c.stroke(inkPath(topLeft));
     boxed = false;
+  } else if (n.presentation === 'loose' || n.presentation === 'outline') {
+    const pending = status === 'open' || status === 'proposed' || status === 'deferred';
+    if (n.presentation === 'outline' || pending) {
+      c.fillStyle = pending ? '#98500f' : ULTRAMARINE;
+      const left = n.x - n.w / 2 + 6;
+      if (pending) {
+        c.font = uiFont(15, 700);
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(status === 'deferred' ? '…' : '?', left, n.y);
+      } else {
+        c.beginPath();
+        c.arc(left, n.y, 3, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    if (!pending && !cut && n.presentation === 'loose' && kind === 'constraint') {
+      c.strokeStyle = '#d77939';
+      c.lineCap = 'round';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(n.x - n.w / 2 + 7, n.y - 10);
+      c.lineTo(n.x - n.w / 2 + 7, n.y + 10);
+      c.stroke();
+    }
+    const list = kind === 'feature' && !topLeft.visual?.lines?.length && fieldList(topLeft.text);
+    label(c, n, cut, ghost ? ULTRAMARINE : pending ? '#78461b' : INK, list ? list.subject : undefined);
+    boxed = false;
+  } else if (n.presentation === 'diagram') {
+    drawCard(c, n, o);
   } else if (kind === 'text') {
     const color = n.color.toLowerCase() === '#ffffff' ? INK : mixHex(INK, accent, .7);
     label(c, n, cut, color);
@@ -307,6 +353,26 @@ export function drawItem(c: CanvasRenderingContext2D, topLeft: Item, ghost = fal
     }
   }
   if (status === 'open' && boxed && !ghost) openDot(c, n);
+  if (n.emphasis) {
+    const loose = n.presentation === 'loose' && !editing ? labelLayout(c, n) : null;
+    const width = loose ? Math.min(n.w, loose.content + 24) : n.w;
+    const height = loose ? Math.min(n.h, loose.height + 16) : n.h;
+    const cx = loose ? n.x + (loose.content - loose.width) / 2 : n.x;
+    const cy = n.y + (loose?.dy ?? 0);
+    c.strokeStyle = ULTRAMARINE;
+    c.lineWidth = 2.4;
+    c.lineCap = 'round';
+    c.setLineDash([]);
+    c.beginPath();
+    if (n.emphasis === 'circle') {
+      c.ellipse(cx, cy, width * .54 + 4, height * .57 + 4, -.025, -.9, 5.65);
+    } else {
+      const y = cy + height / 2 + (boxed ? 4 : -3);
+      c.moveTo(cx - width * .46, y);
+      c.quadraticCurveTo(cx, y - 4, cx + width * .46, y - 1);
+    }
+    c.stroke();
+  }
   c.restore();
 }
 

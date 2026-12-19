@@ -15,6 +15,9 @@ const board = z.object({
   items: z.array(z.object({
     id, kind: id, status: id, text: z.string(), x: coordinate, y: coordinate, w: size, h: size, color: id,
     group: id.optional(), visual: visual.optional(), imageId: id.optional(),
+    presentation: z.enum(['loose', 'outline', 'diagram']).optional(),
+    emphasis: z.enum(['circle', 'underline']).optional(),
+    enclosure: id.optional(),
     frames: z.array(z.object({ id, name: z.string().trim().min(1).max(60) })).max(6).optional(),
     binding: z.object({ id, port, end: z.enum(['start', 'end']) }).optional(),
     labelPosition: z.object({ x: coordinate, y: coordinate }).optional(),
@@ -24,7 +27,7 @@ const board = z.object({
   })).max(10000),
   insight: z.object({
     summary: z.string(), decisions: z.array(z.string()), questions: z.array(z.string()),
-    considerations: z.array(z.string()), answer: z.string().optional(),
+    considerations: z.array(z.string()), evidence: z.array(z.string().max(400)).max(8).optional(), answer: z.string().optional(),
   }).optional(),
 }).refine(value => {
   const items = new Set(value.items.map(item => item.id));

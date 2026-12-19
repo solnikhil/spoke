@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { AudioLines, Grid2X2, LayoutPanelLeft, Send } from 'lucide-react';
+import { AudioLines, Grid2X2, LayoutPanelLeft, Send, Video } from 'lucide-react';
+import { RecordingReview } from './RecordingReview.tsx';
 import { MicrophonePicker } from './MicrophonePicker.tsx';
 
 export interface EditorPrefs {
@@ -16,6 +17,7 @@ export interface EditorPrefs {
   sidebar: boolean;
   voicePreview: boolean;
   refineSpeech: boolean;
+  recordBoard: boolean;
   destination: 't3' | 'cursor' | 'claude-code' | 'codex' | 'other';
 }
 
@@ -23,6 +25,7 @@ const defaults: EditorPrefs = {
   microphone: '',
   vocabulary: '',
   refineSpeech: false,
+  recordBoard: false,
   grid: 'dots', wheel: 'pan', snap: false, stickyTools: false, motion: true,
   autoNotebook: false, hints: true, sidebar: false, voicePreview: true, destination: 't3',
 };
@@ -71,6 +74,7 @@ const sections = [
   ['Canvas', Grid2X2],
   ['Voice & AI', AudioLines],
   ['Handoff', Send],
+  ['Developer', Video],
 ] as const;
 
 interface Props {
@@ -138,6 +142,11 @@ export function EditorSettings({ settings, update, voiceFirst, browserVoice, can
         {page === 3 && <>
           {select('destination', 'Default destination', 'Use this format when you open a handoff without naming a destination.')}
           <p>Each handoff opens for review. You can change the scope, destination, writer and brief before approving the snapshot. Direct delivery always requires a separate confirmation.</p>
+        </>}
+        {page === 4 && <>
+          {toggle('recordBoard', 'Record voice sessions', 'Automatically capture board snapshots, live and final captions, and response timing when you use the mic. No microphone audio or other windows.')}
+          <p>Saved only in this browser until deleted, separately from transcript history. Up to one hour or 100 MB per session. Recording continues briefly after Stop to catch the board response.</p>
+          <RecordingReview />
         </>}
       </section>
     </div>

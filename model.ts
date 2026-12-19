@@ -1,4 +1,7 @@
 export type Item = {
+  presentation?: "loose" | "outline" | "diagram";
+  emphasis?: "circle" | "underline";
+  enclosure?: string;
   binding?: { id: string; port: Port; end: 'start' | 'end' };
   labelPosition?: { x: number; y: number };
   imageId?: string;
@@ -50,6 +53,7 @@ export type Board = {
     decisions: string[];
     questions: string[];
     considerations: string[];
+    evidence?: string[];
     answer?: string;
   };
 };
@@ -84,13 +88,14 @@ const STOP = new Set([
 const DEMON = /^(it|this|that|these|those|them|they|selection|selected|the selection|the selected|selected items|the selected items|that one|this one|the one|the card|the cards|those cards|these cards|everything|all of them|all of these)$/i;
 
 const CUE_WORD = /^(wait|actually|sorry|no|instead|rather|hold on|scratch that|i mean|correction)$/;
-const ATTACH = /^(and|or|but|then|so|which|that|who|with|without|to|of|for|in|on|at|by|from|as|than)\b/i;
+const ATTACH = /^(and|or|but|then|so|which|that|who|with|without|to|of|for|in|on|at|by|from|as|than|mostly|especially|not like)\b/i;
 
 const HANDOFF_RE = /^(please\s+)?(ask|request|send|give me|tell)\b.*\b(plan|research|critique|review|proposal|implementation|implement|build)\b/i;
 const NOOP_RE = /^(undo|redo|stop|pause|focus on|focus|zoom|fit board|fit|pan|select all|deselect|select|highlight|cancel|never ?mind|clear selection|delete)\b/i;
 
 const QUESTION_START = /^(what|how|why|who|whom|whose|when|where|which|do|does|did|should|can|is|are|will|would|have|has)\b/i;
-const PROPOSED_RE = /\b(could|might|consider|considering|suggest|suggestion|proposal|propose|option|alternative|alternatively|perhaps|possibly|idea)\b/i;
+const PROPOSED_RE = /\b(could|might|consider|considering|suggest|suggestion|proposal|propose|option|alternative|alternatively|perhaps|possibly|probably|maybe|may be|idea|i['’]m thinking|i am thinking)\b/i;
+const HESITATION = /^(?:um+|uh+|hmm+|okay|ok|well|so|basically|anyways?|you know|let me think|thinking out loud|i['’]m just thinking|i['’]ve been thinking about (?:this|that|it)(?: for a while)?(?: now)?|(?:maybe )?(?:we|i|you) (?:can|could|should|might|need to|want to)(?: also| just)?)$/i;
 
 const CONSTRAINT_RE = /\b(must|must not|should not|shouldn't|mustn't|never|cannot|can't|only|at most|at least|no more than|no less than|required|has to|have to|need to be|needs to be|limited to|maximum|minimum)\b/i;
 const FEATURE_RE = /\b(feature|support|supports|allow|allows|enable|enables|let|lets|add|adds)\b/i;
@@ -176,7 +181,7 @@ function splitClauses(speech: string): string[] {
   const out: string[] = [];
   const sentences = speech.replace(/\r/g, "\n").split(/\n+|(?<=[.!?;])\s+/);
   for (const rawSentence of sentences) {
-    const sentence = rawSentence.trim();
+    const sentence = rawSentence.trim().replace(/^(?:yeah|yes|yep),?\s+(?:actually|um+|uh+)[.!?]*$/i, "");
     if (!sentence) continue;
     const marked = sentence.replace(/\s+(wait|sorry|hold on|scratch that)\b/gi, " | $1");
     for (const seg of marked.split("|")) {
@@ -190,7 +195,10 @@ function splitClauses(speech: string): string[] {
           continue;
         }
         const text = (pending + part).trim();
-        if (ATTACH.test(part) && clauses.length && !pending) {
+        const list = /^(?:i want to see|show me|include these|the .+ should show)\b/i.test(clauses.at(-1) ?? "");
+        if (clauses.length && !pending && (ATTACH.test(part) ||
+          (list && part.split(/\s+/).length <= 5 && !/[?]/.test(part) && !PROPOSED_RE.test(part) &&
+            !/^(?:add|remove|reject|defer|accept|never|change|no|not|we|i|actually|sorry|instead|then|don't|must|can|should)\b/i.test(part)))) {
           clauses[clauses.length - 1] += ", " + part;
           continue;
         }
@@ -199,7 +207,7 @@ function splitClauses(speech: string): string[] {
       }
       for (const c of clauses) {
         const t = c.trim();
-        if (t) out.push(t);
+        if (t && !HESITATION.test(cleanStatement(t.replace(/[.!?;]+$/, "")))) out.push(t);
       }
     }
   }
@@ -672,7 +680,6 @@ function processClause(ctx: Ctx, clauseRaw: string): void {
   if (!bare) return;
   if (HANDOFF_RE.test(bare)) return;
   if (NOOP_RE.test(bare)) return;
-
   let rest = bare;
   let corrected = false;
   for (;;) {
@@ -692,13 +699,48 @@ function processClause(ctx: Ctx, clauseRaw: string): void {
   }
   if (!rest) return;
 
+  if (/^(?:don['’]?t|do not) do (?:this|that|it)$/i.test(rest)) {
+    const last = ctx.items.find(item => item.id === ctx.lastTouched);
+    if (last) rejectTargets(ctx, [last]);
+    else if (ctx.selected.length === 1) rejectTargets(ctx, selectedItems(ctx));
+    return;
+  }
+
+  const decision = /^(?:let['’]?s |we(?:['’]ll| will) )?stick with (.+?)(?: for now)?$/i.exec(rest);
+  if (decision && !isQuestion) {
+    const name = norm(decision[1]);
+    const choices = ctx.items.filter(item => !retiredStatus(item.status) &&
+      norm(item.text.replace(/^(?:let['’]?s )?(?:call|name) (?:it|this|that) /i, "")) === name);
+    if (choices.length === 1) {
+      setStatus(ctx, choices, "accepted");
+    }
+    return;
+  }
+
+  const replacement = /^(?:use|make (?:it|this)|switch to) (.+?) instead of (.+)$/i.exec(rest);
+  if (replacement) {
+    const old = norm(replacement[2]);
+    const matches = ctx.items.filter(item => !retiredStatus(item.status) &&
+      norm(item.text.replace(/^(?:maybe|perhaps|possibly)\s+(?:by |via )?/i, "")) === old);
+    if (matches.length === 1) {
+      const target = matches[0];
+      target.text = cap(replacement[1]);
+      target.kind = inferKind(target.text, isQuestion);
+      target.status = statusFromText(target.text, isQuestion);
+      target.color = colorFor(target.kind, target.status);
+      ctx.lastTouched = target.id;
+      ctx.changed = true;
+      return;
+    }
+  }
+
   if (DEFER_CMD_RE.test(rest)) {
     const m = DEFER_CMD_RE.exec(rest);
     handleDefer(ctx, rest.slice(m ? m[0].length : 0), true);
     return;
   }
 
-  if (DEFER_START_RE.test(rest) || DEFER_END_RE.test(rest)) {
+  if (!isQuestion && (DEFER_START_RE.test(rest) || DEFER_END_RE.test(rest))) {
     handleDefer(ctx, rest, false);
     return;
   }
@@ -929,7 +971,9 @@ export function brief(board: Board, title: string, intent: string, selectedIds: 
   };
 
   section("Deferred (out of scope)", board.items.filter((i) => i.status === "deferred" && relatedToBranch(i)));
-  section("Non-goals (rejected)", board.items.filter((i) => i.status === "rejected" && relatedToBranch(i)));
+  const rejected = board.items.filter(i => i.status === "rejected" && relatedToBranch(i));
+  section("Non-goals (rejected)", rejected.filter(i => i.kind !== "question"));
+  section("Past questions (not requirements or exclusions)", rejected.filter(i => i.kind === "question"));
   section("Excluded suggestions (not requirements)", board.items.filter((i) => i.status === "proposed" && relatedToBranch(i)));
 
   lines.push("");

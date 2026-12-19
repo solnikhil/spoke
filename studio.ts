@@ -1,5 +1,6 @@
 import {
   KINDS,
+  MAX_PATCHES,
   PATCH_SCHEMA,
   STATUSES,
   applyPatchesWithRefs,
@@ -11,6 +12,9 @@ import { isNegated, restatementRelation, scope } from "./model.ts";
 import type { Board, Edge, Item } from "./model.ts";
 import { readStudioStream } from "./studioStream.ts";
 import type { ThinkingMode } from "./thinkingModes.ts";
+import { requestsLayout, unfinishedThought } from "./capture.ts";
+import { compressFields, conceptSchemas, fieldList, readConcept } from "./concepts.ts";
+import { retired } from "./workingBoard.ts";
 
 export type Engine = "nexus" | "gemini";
 
@@ -19,6 +23,7 @@ export type Insight = {
   decisions: string[];
   questions: string[];
   considerations: string[];
+  evidence?: string[];
   answer?: string;
 };
 
@@ -57,6 +62,7 @@ export type Placement = {
 
 export type StudioPlan = {
   patches: Patch[];
+  evidence?: string[];
   layout: Placement[];
   insight: Insight;
   confidence: number;
@@ -130,8 +136,8 @@ const MAX_W = 720;
 const MIN_H = 56;
 const MAX_H = 600;
 const COORD_LIMIT = 20000;
-const GAP_Y = 32;
-const GAP_X = 64;
+const GAP_Y = 56;
+const GAP_X = 160;
 const OVERLAP_MARGIN = 16;
 
 export const DESTINATION_LABELS: Record<string, string> = {
@@ -380,6 +386,8 @@ export function normalizeInsight(value: unknown): Insight {
     questions: stringList(value.questions, MAX_INSIGHT_ITEMS, 400),
     considerations: stringList(value.considerations, MAX_INSIGHT_ITEMS, 400),
   };
+  const evidence = stringList(value.evidence, MAX_INSIGHT_ITEMS, 400).filter(line => insight.considerations.includes(line));
+  if (evidence.length) insight.evidence = evidence;
   if (typeof value.answer === "string") {
     const answer = value.answer.trim().slice(0, 2400);
     if (answer) insight.answer = answer;
@@ -425,8 +433,11 @@ export function parseStudioPlan(content: string): StudioPlan {
   }
   if (!isRecord(parsed)) throw new Error("invalid_model_output");
   let patches: Patch[];
+  const evidence: string[] = [];
   try {
-    patches = parsed.patches === undefined || parsed.patches === null ? [] : parsePatches(parsed.patches);
+    const entries = parsed.patches ?? [];
+    if (!Array.isArray(entries) || entries.length > MAX_PATCHES) throw new Error("invalid_patches");
+    patches = parsePatches(entries.flatMap(entry => readConcept(entry, evidence)));
   } catch {
     throw new Error("invalid_model_output");
   }
@@ -439,13 +450,14 @@ export function parseStudioPlan(content: string): StudioPlan {
     }
   }
   const insight = normalizeInsight(parsed.insight);
+  delete insight.evidence;
   const rawConfidence = parsed.confidence;
   const confidence =
     typeof rawConfidence === "number" && Number.isFinite(rawConfidence)
       ? Math.max(0, Math.min(1, rawConfidence))
       : 1;
   if (confidence < LOW_CONFIDENCE) return { patches: [], layout: [], insight, confidence };
-  return { patches, layout, insight, confidence };
+  return { patches, layout, insight, confidence, ...(evidence.length && { evidence }) };
 }
 
 function overlaps(a: { x: number; y: number; w: number; h: number }, b: Item): boolean {
@@ -463,6 +475,46 @@ function clampCoord(value: number): number {
 
 function clampSize(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function spaceBranches(items: Item[], edges: Edge[], originals: Map<string, Item>) {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const branches = new Map<Item, Set<Item>>();
+  const labeled = new Set<string>();
+  for (const edge of edges) {
+    const parent = byId.get(edge.from), child = byId.get(edge.to);
+    if (!parent || !child || child.x < parent.x + parent.w || edge.startPort || edge.endPort) continue;
+    const children = branches.get(parent) ?? new Set<Item>();
+    children.add(child);
+    if (edge.label && edge.label.length > 6) labeled.add(child.id);
+    branches.set(parent, children);
+  }
+  for (const [parent, children] of branches) {
+    const fresh = [...children].filter(n => !originals.has(n.id) && !n.group && !n.frames?.length);
+    if (!fresh.length || (children.size === 1 && !labeled.has(fresh[0].id))) continue;
+    const right = parent.x + parent.w;
+    const x = Math.max(fresh[0].x, right + GAP_X);
+    if (x > COORD_LIMIT || fresh.some(n => Math.abs(n.x - fresh[0].x) > 24)) continue;
+    if (children.size === 1 && (fresh[0].x >= right + GAP_X || Math.abs(fresh[0].y - parent.y) > parent.h)) continue;
+    const fixed = items.filter(n => !fresh.includes(n));
+    const column = fixed.filter(n => children.has(n) && Math.abs(n.x - x) <= 32);
+    const total = fresh.reduce((h, n) => h + n.h + GAP_Y, -GAP_Y);
+    const middle = parent.y + parent.h / 2;
+    const width = Math.max(...fresh.map(item => item.w));
+    const ys = [Math.round(middle - total / 2), fresh[0].y];
+    for (const n of column) ys.push(n.y + n.h + GAP_Y, n.y - GAP_Y - total);
+    ys.sort((a, b) => Math.abs(a + total / 2 - middle) - Math.abs(b + total / 2 - middle));
+    const y = ys.find(top => Math.abs(top) <= COORD_LIMIT && top + total <= COORD_LIMIT &&
+      column.every(n => top + total + GAP_Y <= n.y || n.y + n.h + GAP_Y <= top) &&
+      fixed.every(n => !overlaps({ x, y: top, w: width, h: total }, n)));
+    if (y === undefined) continue;
+    let next = y;
+    for (const n of fresh.sort((a, b) => a.y - b.y)) {
+      n.x = x;
+      n.y = next;
+      next += n.h + GAP_Y;
+    }
+  }
 }
 
 function applyLayout(
@@ -591,6 +643,7 @@ function dedupePlanPatches(board: Board, patches: Patch[], layout: Placement[]):
     let edit: Extract<Patch, { op: "edit" }> | undefined;
     for (const item of live) {
       if (item.visual || item.imageId || item.kind === 'arrow' || (patch.ref && layout.some(p => p.id === patch.ref && p.visual))) continue;
+      if (item.kind === "feature" && fieldList(item.text) && patch.status === "proposed") continue;
       const relation = restatementRelation(item.text, patch.text);
       if (!relation) continue;
       const contradiction = incomingNegated !== isNegated(item.text);
@@ -659,12 +712,23 @@ export function applyStudioPlan(
     : { patches: [] as Patch[], layout: [] as Placement[] };
   const { board: { items, edges }, aliases } = applyPatchesWithRefs(board, effective.patches);
   if (allowEdits && effective.layout.length) applyLayout(items, aliases, effective.layout, originals);
+  if (items.some(item => !originals.has(item.id))) spaceBranches(items, edges, originals);
   const out: StudioBoard = { items, edges };
   const revised = items.some(item => {
     const original = originals.get(item.id);
     return original && (item.text !== original.text || item.status !== original.status || item.kind !== original.kind);
   }) || (allowEdits && effective.patches.some(patch => patch.op === "disconnect"));
-  if (hasInsight(plan.insight) && !preview) out.insight = normalizeInsight(plan.insight);
+  if ((plan.evidence?.length || previous?.evidence?.length) && !preview) {
+    const prior = previous ?? emptyInsight();
+    const evidence = [...new Set([...(plan.evidence ?? []), ...(prior.evidence ?? [])])].slice(0, MAX_INSIGHT_ITEMS);
+    const observationOnly = plan.evidence?.length && !effective.patches.length;
+    const base = observationOnly ? { ...prior, answer: plan.insight.answer } :
+      hasInsight(plan.insight) || revised ? plan.insight : prior;
+    const considerations = [...new Set([...evidence, ...plan.insight.considerations, ...base.considerations])];
+    const decisions = base.decisions.filter(decision => !evidence.includes(decision));
+    const summary = evidence.includes(base.summary) ? "" : base.summary;
+    out.insight = normalizeInsight({ ...base, summary, decisions, evidence, considerations });
+  } else if (hasInsight(plan.insight) && !preview) out.insight = normalizeInsight(plan.insight);
   else if ((preview || !revised) && previous && hasInsight(previous)) out.insight = normalizeInsight(previous);
   if (!preview && plan.confidence < LOW_CONFIDENCE) {
     const base = out.insight && hasInsight(out.insight) ? normalizeInsight(out.insight) : emptyInsight();
@@ -706,8 +770,67 @@ export function parseBriefResponse(value: unknown): { brief: string; model: stri
   }
 }
 
+function guardCommitment(request: StudioRequest, plan: StudioPlan): StudioPlan {
+  const text = request.text.trim().replace(/[.!?]+$/, "");
+  if (/[;!?]|\.\s|\b(?:but|must|definitely|approve|confirm|decided|let's)\b/i.test(text)) return plan;
+  const decisions = request.board.insight?.decisions ?? [];
+  const observation = /^(?:(?:and|well|personally|for example|actually)[, ]+)*i (?:don['’]t (?:even )?know|have (?!to\b)|had |use |used to |often |always |sometimes |once |noticed |forgot )/i;
+  if (observation.test(text) && !/\b(?:need|should|add|build|keep|make|show|implement|ship|instead)\b/i.test(text) &&
+    plan.patches.length && plan.patches.every(patch =>
+    patch.op === "add" && patch.kind === "note" && (!patch.status || patch.status === "accepted"))) {
+    const notes = plan.patches.flatMap(patch => patch.op === "add" ? [patch.text] : []);
+    return { ...plan, patches: [], layout: [], evidence: [...(plan.evidence ?? []), ...notes],
+      insight: { ...plan.insight, decisions } };
+  }
+  if (!/^(?:and )?(?:maybe|perhaps|possibly|what if|what about|how about|we could|we might)\b/i.test(text)) return plan;
+  const patches = plan.patches.flatMap((patch): Patch[] => {
+    if (patch.op === "decision") {
+      if (patch.id || !patch.text) return [];
+      return [{ op: "add", text: patch.text, status: "proposed", ref: patch.ref, after: patch.after }];
+    }
+    if (patch.op === "add" && (!patch.status || patch.status === "accepted")) {
+      return [{ ...patch, status: patch.kind === "question" ? "open" : "proposed" }];
+    }
+    if (patch.op === "edit" || patch.op === "supersede") {
+      const prior = request.board.items.find(item => item.id === patch.id);
+      if (!prior || prior.status === "accepted" || patch.op === "supersede") return [];
+      return [{ ...patch, status: patch.status === "accepted" ? "proposed" : patch.status }];
+    }
+    return [patch];
+  });
+  return { ...plan, patches, insight: { ...plan.insight, decisions } };
+}
+
+export function capturePlan(request: StudioRequest, plan: StudioPlan, visualRequest = false): StudioPlan {
+  if (unfinishedThought(request.text)) {
+    return { patches: [], layout: [], insight: request.board.insight ?? emptyInsight(), confidence: 1 };
+  }
+  const structured = visualRequest || requestsLayout(request.text) ||
+    request.mode === "architect" || request.mode === "design" || request.mode === "brainstorm";
+  if (!structured && request.engine === "nexus" && request.text) {
+    plan = compressFields(guardCommitment(request, plan), request.text);
+  }
+  const grouping = /^(?:(?:please|can you|could you|just) )*(?:group|ungroup|regroup)\b/i.test(request.text);
+  const patches = grouping ? plan.patches : plan.patches.filter(patch => patch.op !== "group").map(patch =>
+    patch.op === "add" && patch.group ? { ...patch, group: undefined } : patch);
+  if (structured || !request.text) return { ...plan, patches };
+  const existing = new Set(request.board.items.map(item => item.id));
+  const linked = /\b(?:then|next|first|before|after|depends? on|requires?|needs?|triggers?|sends?|leads? to|flows? to|connect|link|arrow|belongs? to|part of|contains?|includes?)\b/i.test(request.text);
+  const grounded = linked ? patches : patches.filter(patch => patch.op !== 'connect' ||
+    (patch.label && !/^(?:and|also|has|includes?|contains?|related to|relates to|part of|connects to|next|then)$/i.test(patch.label.trim())));
+  const layout = plan.layout.filter(placement => {
+    if (existing.has(placement.id)) return false;
+    return placement.visual?.paths?.length || placement.visual?.lines?.length;
+  });
+  return { ...plan, patches: grounded, layout };
+}
+
 export const STUDIO_SYSTEM = [
-  "You are Spoke Studio, the primary AI brain of a visual thinking board. In ONE JSON response you (1) edit the board with semantic patches, (2) art-direct its visual composition and layout, and (3) give whole-project insight. Think like a senior product architect and information designer.",
+  "You are Spoke, a thinking partner at a whiteboard. In ONE JSON response capture meaning with semantic patches, use layout only when useful, and provide whole-project insight.",
+  "DEFAULT: Loose notes, not a diagram. A spoken turn can need zero edits. Prefer a few short editable phrases, not a transcript, summary cards, or a node per noun. Do not add a project root, categories, examples or elaboration unless asked. Preserve distinct decisions, constraints and uncertainty.",
+  "Keep abandoned tangents and reasoning in conversation, not on the board. If the speaker changes a detail, edit the original in place. Example: 'Maybe by email?' followed by 'Actually in-app instead' becomes one updated item, not two options. Never treat tentative suggestions as approved.",
+  "pastIdeas are historical context for recall only. Never edit, restore or count them as current decisions. Answer a history question in insight.answer without changing the board.",
+  "For ordinary notes return layout:[] and no group fields. Connect only a stated dependency, transition or relationship, never shared topic, proximity or speaking order. Use group only for an explicit grouping command. The detailed shape and flow rules below are for requested visuals, not ordinary capture.",
   "",
   'OUTPUT: JSON only, shaped {"patches":[],"layout":[],"insight":{"summary":"","decisions":[],"questions":[],"considerations":[]},"confidence":0.9}. No prose, no markdown fences. Add "answer" inside insight only when the user asked a question.',
   "",
@@ -721,11 +844,12 @@ export const STUDIO_SYSTEM = [
   "- Use existing ids exactly as given. Never invent ids for existing nodes and never duplicate a live node or edge. At most 24 patches.",
   "",
   "LAYOUT (visual direction for the same turn):",
-  "- Array of {id, x?, y?, w?, h?, color?, visual?}. id is an existing node id or a ref (alias) you defined in patches, such as n1. Include every node you add or intentionally move or restyle; omitted new nodes are auto-placed after their anchor.",
+  "- Array of {id, x?, y?, w?, h?, color?, visual?}. id is an existing node id or a ref (alias) you defined in patches, such as n1. For requested drawings include every node you add or intentionally move or restyle. For ordinary speech leave layout empty; the canvas places the notes.",
   '- visual = {shape, icon?, lines?, paths?}. shape: "screen" (UI, app, page, view), "database" (data store, data model), "person" (actor, role, user), "decision" (decision, branch, gate), "terminal" (service, API, command, pipeline step, system), "table" (comparison, grid, schema), "note" (note, question, idea), "sketch" (hand-drawn diagram or icon), "card" (general).',
   '- icon: one kebab-case icon name such as "user", "database", "shield-check", "message-square", "credit-card", "search", "bell", "file-text", "settings", "chart-column", "cloud", "lock", "rocket", "git-branch". lines: up to 12 short lines of text shown inside the node; for screens list the visible UI elements, for tables and database shapes list columns or rows, for notes list key points. paths: for sketch shapes, up to 16 strokes; each stroke is [x0,y0,x1,y1,...] inside a 0..100 box (x right, y down), e.g. [[10,80,30,50,50,70,70,30,90,20]].',
   "- Node colors by meaning: actor #dcfce7, action #dbeafe, feature #ffedd5, constraint #fee2e2, question #fef9c3, goal #e0e7ff, note #f3e8ff, decision #ede9fe.",
-  "- Composition: flows go left to right (x grows downstream); parallel options stack vertically. Leave 60-80px gaps. Use w 180-320 and h 84-200 for normal nodes, larger (up to 420x320) for screens, sketches and tables. Anchor new nodes beside the node they relate to. Never place a node on top of another; if the area is busy use open space below or right of the whole board. Keep coordinates within -5000..5000.",
+  "- Composition: flows go left to right (x grows downstream); stack parallel options vertically in one column centered beside the parent. Leave 144px between connected columns and 56-80px between rows. Use w 180-320 and h 84-200 for normal nodes, larger (up to 420x320) for screens, sketches and tables. Anchor new nodes beside the node they relate to. Never place a node on top of another; if the area is busy use open space below or right of the whole board. Keep coordinates within -5000..5000.",
+  "- Connect only meaningful relationships, not the order of speech. Avoid redundant links and filler labels like 'and'. Do not repeat the title in visual.lines. For a screen, list fields once inside it rather than duplicating every field as a separate card unless the user requests a breakdown.",
   "- Do not move, resize, recolor or restyle existing nodes unless the user asks for layout, drawing or cleanup, or it is needed to fit what they asked for. Existing text and manual edits stay unless a patch explicitly changes them.",
   "",
   'WORKED EXAMPLE — the user says "sketch the sign-up flow" on an empty canvas:',
@@ -849,6 +973,19 @@ export function buildStudioMessages(request: StudioRequest): StudioMessages {
   };
   if (board.items.length > keep.size) payload.omittedItems = board.items.length - keep.size;
   if (board.edges.length > edges.length) payload.omittedEdges = board.edges.length - edges.length;
+  const recalling = /\b(?:what|why|when|which|how|remember|recall|remind me|tell me|show me|list|explain)\b/i.test(request.text) || request.text.endsWith("?");
+  if (request.engine === "nexus" && recalling && /\b(?:earlier|previous(?:ly)?|original(?:ly)?|used to|old (?:name|price|idea)|past ideas|reject(?:ed)?|superseded|discard(?:ed)?|drop(?:ped)?|ruled? out|abandoned|what did we|why did we)\b/i.test(request.text)) {
+    const words = new Set(request.text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
+    const past = board.items.filter(item => retired(item) && !keep.has(item.id)).reverse()
+      .map(item => {
+        const { text, status } = item;
+        const matches = text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.filter(word => words.has(word)).length ?? 0;
+        return { text: text.slice(0, 300), status, matches };
+      })
+      .sort((a, b) => b.matches - a.matches)
+      .slice(0, 8);
+    if (past.length) payload.pastIdeas = past.map(({ text, status }) => ({ text, status }));
+  }
   const previous = board.insight;
   if (previous && hasInsight(previous)) {
     const insight: Record<string, unknown> = {
@@ -857,6 +994,7 @@ export function buildStudioMessages(request: StudioRequest): StudioMessages {
       questions: previous.questions.slice(0, 6).map((entry) => entry.slice(0, 300)),
       considerations: previous.considerations.slice(0, 6).map((entry) => entry.slice(0, 300)),
     };
+    if (previous.evidence?.length) insight.evidence = previous.evidence.slice(0, 6).map(entry => entry.slice(0, 300));
     if (previous.answer) insight.answer = previous.answer.slice(0, 1000);
     payload.previousInsight = insight;
   }
@@ -920,7 +1058,7 @@ export function buildBriefMessages(request: BriefRequest): StudioMessages & { ap
   };
 }
 
-const patchItems = (PATCH_SCHEMA.properties as Record<string, Record<string, unknown>>).patches.items;
+const patchItems = (PATCH_SCHEMA.properties as { patches: { items: { anyOf: unknown[] } } }).patches.items;
 
 const VISUAL_SCHEMA: Record<string, unknown> = {
   type: "object",
@@ -952,7 +1090,7 @@ export const STUDIO_SCHEMA: Record<string, unknown> = {
   additionalProperties: false,
   required: ["patches", "layout", "insight", "confidence"],
   properties: {
-    patches: { type: "array", maxItems: 24, items: patchItems },
+    patches: { type: "array", maxItems: MAX_PATCHES, items: { anyOf: [...patchItems.anyOf, ...conceptSchemas] } },
     layout: {
       type: "array",
       maxItems: MAX_LAYOUT,

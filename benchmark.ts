@@ -4,12 +4,14 @@ import visual from './benchmarkVisual.ts';
 import ideas from './benchmarkIdeas.ts';
 import speed, { latencyStats } from './benchmarkSpeed.ts';
 import integrity from './benchmarkIntegrity.ts';
+import concepts from './benchmarkConcepts.ts';
 import { evaluate, requestNexus } from './benchmarkRunner.ts';
 
 const scenarios = [messy, ideas, integrity, visual, speed, memory];
 const args = process.argv.slice(2);
 const live = args.includes('--live');
 const ids = args.filter(arg => arg !== '--live');
+if (ids.includes(concepts.id)) scenarios.push(concepts);
 if (ids.some(id => !scenarios.some(s => s.id === id))) throw new Error('Unknown benchmark');
 const selected = scenarios.filter(s => !ids.length || ids.includes(s.id));
 const turns = selected.reduce((count, s) => count + s.turns.length, 0);

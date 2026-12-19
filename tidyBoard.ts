@@ -4,7 +4,7 @@ export function wantsCleanup(text: string) {
   return /^(?:(?:please|just|(?:can|could|would) you) )*(?:clean up|tidy up|organize|reorganize|arrange|straighten out|neaten up) (?:everything|(?:the |this |my |our )?(?:board|canvas|layout))(?: (?:for me|please))*$/i.test(text);
 }
 
-const GAP_X = 96;
+const GAP_X = 160;
 const GAP_Y = 72;
 const INNER_X = 32;
 const INNER_Y = 24;
@@ -190,20 +190,38 @@ function layoutHierarchy(component: number[], units: Unit[], adjacency: Map<numb
   const levels = [...columns.keys()].sort((a, b) => a - b);
   const items: Item[] = [];
   const offsets: Offset[] = [];
-  let x = 0, maxH = 0;
+  const parents = new Map<number, number[]>();
+  for (const from of ordered) {
+    for (const to of adjacency.get(from) ?? []) {
+      if (level.get(to)! <= level.get(from)!) continue;
+      const list = parents.get(to) ?? [];
+      list.push(from);
+      parents.set(to, list);
+    }
+  }
+  const heights = levels.map(l => columns.get(l)!.reduce((h, id) => h + units[id].h + GAP_Y, -GAP_Y));
+  const maxH = Math.max(...heights);
+  const centers = new Map<number, number>();
+  let x = 0;
   for (const l of levels) {
-    const column = columns.get(l)!.sort((a, b) => units[a].order - units[b].order);
+    const column = columns.get(l)!;
+    const targets = new Map<number, number>();
+    for (const id of column) {
+      const list = parents.get(id);
+      if (list) targets.set(id, list.reduce((sum, p) => sum + centers.get(p)!, 0) / list.length);
+    }
+    column.sort((a, b) => (targets.get(a) ?? 0) - (targets.get(b) ?? 0) || units[a].order - units[b].order);
     const width = Math.max(...column.map(unit => units[unit].w));
-    let y = 0;
+    let y = (maxH - heights[l]) / 2;
     for (const unitId of column) {
       const unit = units[unitId];
+      centers.set(unitId, y + unit.h / 2);
       unit.items.forEach((item, i) => {
         items.push(item);
         offsets.push({ x: x + unit.offsets[i].x, y: y + unit.offsets[i].y });
       });
       y += unit.h + GAP_Y;
     }
-    maxH = Math.max(maxH, y - GAP_Y);
     x += width + GAP_X;
   }
   let rank = Infinity;

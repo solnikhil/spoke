@@ -626,6 +626,78 @@ test('a saved decision shows its source and answers a paraphrased recall questio
   expect(studio.requests[1].context).toEqual([expect.stringContaining(thought)]);
 });
 
+test('capture style is fixed at submission and queued emphasis needs no model request', async ({ page }) => {
+  await setPrefs(page, { engine: 'nexus', voice: 'browser' });
+  await installProviderRoutes(page);
+  await installVaultRoute(page);
+  const gate = createGate();
+  const first = node('maps', 'Offline maps', 'feature', 'accepted', '#ffedd5', 0, 0, 210, 88, { shape: 'card' });
+  const second = node('search', 'Search trails', 'feature', 'accepted', '#ffedd5', 320, 0, 210, 88, { shape: 'card' });
+  const studio = await installStudioRoute(page, async (body, route) => {
+    if (!body.board.items.length) {
+      gate.markArrived();
+      await gate.waitRelease();
+    }
+    const items = body.board.items.length ? [first, second] : [first];
+    await fulfillJson(route, 200, studioResponse({ items, edges: [] }, AI_INSIGHT));
+  });
+  await page.goto('/');
+  await typeThought(page, 'Offline maps');
+  await gate.arrived;
+  await page.getByRole('button', { name: /^Board: / }).click();
+  await page.getByRole('menuitemradio', { name: 'Outline' }).click();
+  await typeThought(page, 'Circle offline maps');
+  await typeThought(page, 'Search trails');
+  gate.release();
+  await waitForActiveBoard(page, doc => doc.transcript.length === 3 && doc.transcript.every(entry => !entry.pending));
+  expect(studio.requests.map(request => request.text)).toEqual(['Offline maps', 'Search trails']);
+  expect((await readActiveDoc(page))?.board.items).toMatchObject([
+    { id: 'maps', presentation: 'loose', emphasis: 'circle' },
+    { id: 'search', presentation: 'outline' },
+  ]);
+});
+
+test('Nexus keeps past ideas in memory while canvas selection, recompose and undo operate on current work', async ({ page }) => {
+  await setPrefs(page, { engine: 'nexus', voice: 'browser' });
+  await installProviderRoutes(page);
+  await installVaultRoute(page);
+  const old = node('old', 'Paper tickets', 'feature', 'rejected', '#e5e7eb', 0, 0, 220, 96, { shape: 'note' });
+  const live = node('now', 'Mobile tickets', 'feature', 'accepted', '#ffedd5', 300, 0, 220, 96,
+    { shape: 'card', lines: ['Mobile tickets', 'Works offline'] });
+  const studio = await installStudioRoute(page, async (_, route) => {
+    await fulfillJson(route, 200, studioResponse({ items: [old, live], edges: [] }, AI_INSIGHT));
+  });
+  await page.goto('/');
+  await typeThought(page, 'Use mobile tickets instead of paper tickets');
+  await waitForActiveBoard(page, doc => doc.board.items.length === 2);
+  const original = (await readActiveDoc(page))!.board;
+  await typeThought(page, 'Yeah, actually.');
+  await typeThought(page, 'Select all');
+  await expect(page.locator('.ctx-count')).toHaveText('1 selected');
+  await typeThought(page, 'What did we decide?');
+  await waitForActiveBoard(page, doc => doc.transcript.length === 4 && doc.transcript.every(t => !t.pending));
+  expect(studio.requests.map(r => r.engine)).toEqual(['nexus', 'nexus']);
+  expect(studio.requests[1].selected).toEqual(['now']);
+  expect(studio.requests[1].board.items.map(i => i.id)).toEqual(['old', 'now']);
+  const menu = page.getByRole('button', { name: /^Board: / });
+  await menu.click();
+  await page.getByRole('menuitemradio', { name: 'Outline' }).click();
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Recompose notes in this style' }).click();
+  await waitForActiveBoard(page, doc => doc.board.items.some(item => 'presentation' in item && item.presentation === 'outline'));
+  await undoButton(page).click();
+  await waitForActiveBoard(page, doc => doc.future.length > 0);
+  expect((await readActiveDoc(page))?.board).toEqual(original);
+  await menu.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Show past ideas (1)' }).click();
+  await typeThought(page, 'Select all');
+  await expect(page.locator('.ctx-count')).toHaveText('2 selected');
+  await menu.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Show past ideas (1)' }).click();
+  await expect(page.locator('.ctx-count')).toHaveText('1 selected');
+  expect(studio.requests).toHaveLength(2);
+});
+
 test('Nexus paints a local draft then a streamed draft without saving either', async ({ page }) => {
   await setPrefs(page, { engine: 'nexus', voice: 'browser' });
   await installProviderRoutes(page);

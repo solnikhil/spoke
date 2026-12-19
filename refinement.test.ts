@@ -224,7 +224,7 @@ test('refine query reaches the local handler only for moonshine with refine=1', 
     for (const [query, model, refine] of cases) {
       const before = localCalls.length;
       const client = openSpeech(rig.port, query);
-      await waitFor(() => localCalls.length > before && localCalls[before], `local handler for ${query}`);
+      await waitFor(() => client.readyState === WebSocket.OPEN && localCalls[before], `open local stream for ${query}`);
       assert.deepEqual(localCalls[before], { model, refine }, query);
       client.send(JSON.stringify({ type: 'CloseStream' }));
       const closed = await waitClose(client);

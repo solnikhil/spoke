@@ -1,5 +1,24 @@
 # Offline Spoke evaluation
 
+## Capture simulations
+
+`npm run benchmark -- concepts` prints a synthetic six-turn rail planner conversation without calling a provider. It is opt-in and not part of the default benchmark run. With a configured Spoke server, `npm run benchmark -- concepts --live` sends the synthetic turns to Nexus Auto (up to 12 upstream requests including format retries, potentially billed). It checks the primary goal, field compression, hesitation, personal evidence, correction by ID, links and the local handoff. The checks look for specific terminology; inspect the returned boards for paraphrases. They do not exercise microphone recognition or rendering.
+
+Start Spoke on `127.0.0.1:5184` with `npm run dev`. In another terminal run `npm run simulate:capture`.
+The browser suite also runs these synthetic cases automatically: tentative and retracted ideas, spoken corrections, duplicate turns, manual formatting, deliberate flow creation and phone visibility. `npm test` separately replays previously saved Nexus boards to check that styling preserves the brief.
+
+To replay your own Spoke recording as well, set `SPOKE_REPLAY_ZIP` to its absolute path for that command. For example, in Git Bash:
+
+```bash
+SPOKE_REPLAY_ZIP="C:/path/to/Spoke-test.zip" npm run simulate:capture
+```
+
+This reads only the timeline from the ZIP. Each style and viewport uses a fresh browser profile, simulated speech recognition and the **local** interpreter. Network routes stub provider access and backups. Caption and final events run in sequence at accelerated speed, not at their recorded timestamps. No original drawings, external state, or manual pointer actions are reconstructed. Use a recording that starts on an empty board. This does not evaluate raw audio, latency or live Nexus behavior.
+
+`test-results/capture` contains private screenshots and board JSON; keep them out of source control. Playwright replaces this output on the next run. Compare the recorded and replayed counts, then review the actual decisions. The automated checks cover exact duplicate labels, item rectangle intersections, whole-board and single-item brief equality across styles, and whether the last item clears the main toolbars and chat. Camera changes count different transforms sampled after consecutive final events, not animation frames or necessarily unwanted moves. A passing simulation does not certify that the board has the right meaning or density.
+
+## Deterministic evaluation
+
 From the repository root with Node 22.6+ supporting TypeScript stripping:
 
 ```sh

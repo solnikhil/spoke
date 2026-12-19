@@ -68,6 +68,19 @@ test('statuses are grouped while preserving every item id and edge', () => {
   assert.equal(tidyBoard(result), result)
 })
 
+test('cleanup aligns shuffled branches under their own parents and centers the root', () => {
+  const items = ['root', 'a', 'b', 'c', 'cc', 'aa', 'bb'].map(id => item(id, id, 0, 0))
+  const edges = ['a', 'b', 'c'].flatMap(id => [
+    { id, from: 'root', to: id }, { id: id + id, from: id, to: id + id },
+  ])
+  const result = tidyBoard({ items, edges })
+  const y = (id: string) => result.items.find(n => n.id === id)!.y
+  for (const id of ['a', 'b', 'c']) assert.equal(y(id), y(id + id))
+  assert.equal(y('root'), (y('a') + y('c')) / 2)
+  assertNoOverlaps(result)
+  assert.equal(tidyBoard(result), result)
+})
+
 test('connected components form a hierarchy with parents before children', () => {
   const input: Board = {
     items: [

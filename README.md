@@ -1,6 +1,18 @@
 # Spoke
 
-Spoke turns a conversation into an editable diagram, a project notebook and a coding brief. Try "Students upload their notes and get quizzes", then "Actually teachers upload the notes, and students join a classroom." Select a node to give "this" a specific meaning. The notebook and scene update together. Review and approve the exact brief and image before publishing.
+Spoke turns a conversation into an editable whiteboard, a project notebook and a coding brief. Start with "Recurring payments. Remind before renewal. Maybe by email?" Then say "Actually, use in-app instead of email." Review and approve the exact brief and image before publishing.
+
+## Capture styles
+
+Open the board name and choose **Adaptive**, **Outline** or **Diagram**. This workspace remembers the choice per board. It affects new thoughts, not existing content or requests already in progress. Adaptive uses loose text for ordinary thoughts. Explicit visual requests such as "Draw the user flow: Cart, Payment, Confirmation" still work in any style.
+
+Select plain notes and say or type "Circle these", "Underline this", "Show these as a list", "Turn these into a diagram" or "Keep these loose". Formatting is undoable and does not create dependencies or change approval. Diagram formatting shows existing links; use "Connect these" to create a real relationship. To mark an unambiguous note without selecting it, say "Circle recurring payments". A saved project file keeps marks and layout, not the workspace preference.
+
+Use **Recompose notes in this style** in the board menu to rearrange existing notes deliberately. Undo restores the previous layout. In Adaptive, open **Activity > Outline** for supporting detail. When an entire note wall would be too small to read, Spoke opens near the newest notes. Use Fit to see everything.
+
+Rejected and superseded ideas stay in the project and outline, not on the working canvas. **Show past ideas** reveals them without changing approval. Select all and PNG export follow the visible board; project saves retain past ideas. The handoff review uses semantic scope, not canvas visibility.
+
+Nexus can capture one feature with several fields as a single editable note. For example, double-click a trip overview to edit `Trip overview: Destination; Arrival; Platform`. Its fields travel together into the handoff. Ask for separate notes if you want independent approvals. Personal examples captured as evidence appear in **Considerations**, not as requirements. Recomposition emphasizes the accepted goal in Adaptive but does not merge or reclassify older notes.
 
 This guide describes the current build. [DESIGN.md](./DESIGN.md) records the earlier design and performance targets.
 
@@ -29,6 +41,10 @@ Run `npm run soak -- --turns=1000` for the offline, bounded-board session exerci
 ## Evaluating Nexus
 
 For a repeatable client-only measurement, serve an extracted release on `SPOKE_PORT=5193` and run `npm run -s benchmark:canvas -- 25`. Each Chrome viewport (390 and 1440 CSS pixels wide) runs a single card and a checkout flow, with two discarded warmups per combination. Each trial starts with an empty isolated workspace. Studio is replaced by a gated local NDJSON stream using saved boards and distinct title markers. `local` measures Enter to the first matching canvas text draw. `preview` and `result` measure each injected frame to its matching draw independently. These measurements do not include provider generation, actual display presentation, or microphone capture. JSON lines include all measured samples in milliseconds.
+
+Run `npm run -s benchmark:routing -- 200` for 1,440 deterministic board trials without a browser or provider. The scenarios cover branching, merging, shuffled hierarchies, architecture, feedback loops, pinned ports, large boards and incremental additions. Compare the same seed count between builds. `collisions` counts connectors entering any card rectangle, `crossings` counts pairs with a strict segment intersection (not shared runs), and `hidden` estimates labels without a single-line fit before wrapping. Curves are sampled; these are geometry checks, not pixel comparisons. Timing covers routing and label placement only. Incremental trials also check that previews agree with commits and existing card positions are preserved.
+
+Run `npm run -s benchmark:routing -- 200 --extended` for 1,600 additional trials: circular workflows, uneven split/join branches, mixed pinned and automatic handles, bidirectional request/reply links, vertical stages, staggered obstacles, resizing and dragging. `sharedAnchors` counts extra endpoints at an already occupied position on the same card, including intentional manual pins. Drag and resize trials check that distant links stay stable and moving the obstacle back restores the original routes.
 
 `npm run benchmark` lists synthetic inputs offline. With the local server running on port 5184, `npm run benchmark -- --live messy` runs just the three-turn pivot. `npm run benchmark -- --live` runs all six cases (34 Studio turns; provider usage may be billed). Other case names are `memory`, `ideas`, `integrity`, `visual`, and `speed`. No saved workspace, audio, publishing or delivery is used.
 
@@ -101,6 +117,12 @@ For offline recognition on Windows, run the commands for the engines you want af
 - Browser voice: requires Web Speech support and may send audio to the browser vendor. Default when Moonshine is absent.
 - Gemini STT: verbatim transcription. Gemini Live: spoken conversation, interruption and board context. Both use the Gemini key.
 - Deepgram Flux and Nova-3: remote streaming through the local relay, using the Deepgram key.
+
+## Developer recording
+
+Enable **Settings > Developer > Record voice sessions** to start a board replay with each microphone session. The red indicator lets you flag an issue or stop board capture without stopping speech. Closing voice input allows up to 20 seconds for a pending board response. Opening settings, changing boards or interrupting voice ends the capture. The recorder samples the canvas roughly once per second and around events, not the whole desktop, modal UI or microphone audio. The timing log uses caption arrival and application state changes, not individual word onsets or measured provider latency.
+
+Replay, export or permanently delete a session in the same settings section. ZIP exports contain WebP or PNG frames, a local `index.html` contact sheet and a `timeline.json` event log with interim and final captions, spelling corrections, item counts, flags and timings. These can contain private board content. Nothing is uploaded by the recorder. Sessions live in this browser's IndexedDB, separate from transcripts, workspace backup, projects and handoffs. Clearing transcripts does not remove recordings. A session stops at one hour or 100 MiB of images; storage exhaustion or closing the page can leave a partial recording.
 
 ## Privacy, consent and local storage
 

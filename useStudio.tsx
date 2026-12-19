@@ -9,6 +9,7 @@ import { resolveReference } from './references.ts';
 import { appendTurn, recallContext, type MemoryLink } from './projectMemory.ts';
 import { localDraft } from './localDraft.ts';
 import { canPreviewSpeech, speechDraft } from './speechDraft.ts';
+import { captureText, presentationCommand, presentCapture, readCaptureStyle, type CaptureStyle } from './capture.ts';
 
 export type Source = 'typed' | 'voice';
 export type StudioEngine = 'nexus' | 'gemini' | 'local';
@@ -32,6 +33,7 @@ export interface StudioTranscriptEntry {
 }
 
 export interface StudioDoc {
+  captureStyle?: CaptureStyle;
   memory?: MemoryLink[];
   id: string;
   board: StudioBoard;
@@ -90,6 +92,7 @@ export interface StudioController {
 }
 
 interface QueueItem {
+  style: CaptureStyle;
   mode: ThinkingMode;
   id: string;
   boardId: string;
@@ -102,11 +105,13 @@ interface QueueItem {
 
 const PREVIEW_THROTTLE_MS = 500;
 
-function sketch(board: Board, text: string, selected: string[], mode: ThinkingMode, voice: boolean) {
+function sketch(board: Board, text: string, selected: string[], mode: ThinkingMode, voice: boolean, style: CaptureStyle) {
   if (mode === 'challenge' || (voice && !canPreviewSpeech(text))) return null;
   const prompt = mode === 'design' || mode === 'architect' ? modePrompt(mode, text) : text;
-  return compose(board, text, selected) ?? (prompt !== text ? compose(board, prompt, selected) : null)
-    ?? (voice ? speechDraft(board, text, selected) : localDraft(board, text, selected));
+  const visual = compose(board, text, selected) ?? (prompt !== text ? compose(board, prompt, selected) : null);
+  if (visual) return visual;
+  const draft = voice ? speechDraft(board, text, selected) : localDraft(board, text, selected);
+  return draft && presentCapture(board, draft, text, style, selected);
 }
 
 function uid(prefix: string): string {
@@ -239,7 +244,18 @@ export function useStudio(options: UseStudioOptions): StudioController {
       const snapshot: StudioBoard = startDoc.board;
       const snapshotSignature = semanticSignature(snapshot);
       const liveIds = new Set(startDoc.board.items.map((entry) => entry.id));
-      const resolved = resolveReference(snapshot, item.text, item.selected.filter((id) => liveIds.has(id)));
+      const presentation = presentationCommand(snapshot, item.text, item.selected);
+      const input = captureText(item.text);
+      if (presentation || !input) {
+        activeRef.current = null;
+        const board = presentation?.board ?? snapshot;
+        const detail = presentation?.detail ?? 'Transcript only';
+        flushSync(() => opts.dispatch({ type: 'thought-applied', engine: item.engine, boardId: item.boardId,
+          entryId: item.id, board, changed: !contentEqual(snapshot, board), detail, at: Date.now() }));
+        if (presentation) opts.notify('info', detail);
+        return;
+      }
+      const resolved = resolveReference(snapshot, input, item.selected.filter((id) => liveIds.has(id)));
       if (resolved.clarify) {
         activeRef.current = null;
         opts.dispatch({ type: 'thought-stopped', boardId: item.boardId, entryId: item.id, detail: resolved.clarify });
@@ -253,7 +269,7 @@ export function useStudio(options: UseStudioOptions): StudioController {
       let result: { board: Board; insight: Insight; model: string } | null = null;
       let failed = false;
       try {
-        const draft = item.engine !== 'nexus' ? null : sketch(snapshot, item.text, selected, item.mode, item.source === 'voice');
+        const draft = item.engine !== 'nexus' ? null : sketch(snapshot, input, selected, item.mode, item.source === 'voice', item.style);
         setProgress(draft ? { board: draft, streaming: false } : null);
         const out = await think(
           { board: snapshot, selected, text: resolved.text, context, engine: item.engine, mode: item.mode === 'listen' ? undefined : item.mode },
@@ -262,33 +278,37 @@ export function useStudio(options: UseStudioOptions): StudioController {
             if (gen !== genRef.current || controller.signal.aborted) return;
             const current = optsRef.current;
             if (current.engine !== item.engine || current.getState().activeId !== item.boardId) return;
-            setProgress({ board, streaming: true });
+            setProgress({ board: presentCapture(snapshot, board, input, item.style, selected), streaming: true });
           },
         );
         if (isRecord(out) && isBoardLike(out.board) && isRecord(out.insight)) {
-          result = { board: item.mode === 'challenge' ? snapshot : out.board, insight: out.insight, model: typeof out.model === 'string' ? out.model : '' };
+          result = { board: item.mode === 'challenge' ? snapshot : presentCapture(snapshot, out.board, input, item.style, selected), insight: out.insight, model: typeof out.model === 'string' ? out.model : '' };
         } else {
           failed = true;
         }
       } catch {
         failed = true;
       }
-      if (activeRef.current?.gen === gen) {
+      const finishProgress = () => {
+        if (activeRef.current?.gen !== gen) return;
         activeRef.current = null;
         setProgress(null);
-      }
+      };
 
       if (gen !== genRef.current || controller.signal.aborted) {
+        finishProgress();
         opts.dispatch({ type: 'thought-stopped', boardId: item.boardId, entryId: item.id, detail: 'Stopped' });
         return;
       }
 
       if (optsRef.current.engine !== item.engine) {
+        finishProgress();
         opts.dispatch({ type: 'thought-stopped', boardId: item.boardId, entryId: item.id, detail: 'Stopped · engine changed' });
         return;
       }
 
       if (failed || !result) {
+        finishProgress();
         opts.dispatch({
           type: 'thought-failed',
           boardId: item.boardId,
@@ -305,11 +325,8 @@ export function useStudio(options: UseStudioOptions): StudioController {
 
       const now = opts.getState();
       const nowDoc = now.boards.find((entry) => entry.id === item.boardId);
-      if (!nowDoc || now.activeId !== item.boardId) {
-        opts.dispatch({ type: 'thought-stopped', boardId: item.boardId, entryId: item.id, detail: 'Stopped · board changed' });
-        return;
-      }
-      if (semanticSignature(nowDoc.board) !== snapshotSignature) {
+      if (!nowDoc || now.activeId !== item.boardId || semanticSignature(nowDoc.board) !== snapshotSignature) {
+        finishProgress();
         opts.dispatch({ type: 'thought-stopped', boardId: item.boardId, entryId: item.id, detail: 'Stopped · board changed' });
         return;
       }
@@ -319,6 +336,7 @@ export function useStudio(options: UseStudioOptions): StudioController {
       };
       const changed = !contentEqual(nowDoc.board, nextBoard);
       flushSync(() => {
+        finishProgress();
         opts.dispatch({
           type: 'thought-applied',
           engine: item.engine,
@@ -387,6 +405,7 @@ export function useStudio(options: UseStudioOptions): StudioController {
       const id = uid(source);
       const at = Date.now();
       const item: QueueItem = {
+        style: readCaptureStyle(doc.captureStyle),
         mode: inferIntent(text),
         id,
         boardId: doc.id,
@@ -494,7 +513,9 @@ export function useStudio(options: UseStudioOptions): StudioController {
   const { draft, engine, ready, available, previewDelay } = options;
   const previewKey = `${engine}|${ready ? '1' : '0'}|${available[engine] === true ? '1' : '0'}`;
   const view = options.getState();
-  const previewBase = draft && view.boards.find(doc => doc.id === view.activeId)?.board;
+  const previewDoc = view.boards.find(doc => doc.id === view.activeId);
+  const previewBase = draft && previewDoc?.board;
+  const previewStyle = readCaptureStyle(previewDoc?.captureStyle);
   const previewSelection = draft && JSON.stringify(view.selected);
 
   useEffect(() => {
@@ -543,13 +564,14 @@ export function useStudio(options: UseStudioOptions): StudioController {
 
   useEffect(() => {
     clearPreview();
-    const text = draft.replace(/\s+/g, ' ').trim();
+    const text = captureText(draft.replace(/\s+/g, ' ').trim());
     const voice = previewDelay === 0;
     if (!previewBase || !text || busy || busyRef.current || (voice && !canPreviewSpeech(text))) return;
     const cloud = resolveCloud();
     const selected = [...view.selected];
     const intent = inferIntent(text);
-    if (voice || cloud === 'nexus') setPreviewBoard(sketch(previewBase, text, selected, intent, voice));
+    if (presentationCommand(previewBase, text, selected)) return;
+    if (voice || cloud === 'nexus') setPreviewBoard(sketch(previewBase, text, selected, intent, voice, previewStyle));
     if (voice || !cloud) return;
 
     const controller = new AbortController();
@@ -581,7 +603,8 @@ export function useStudio(options: UseStudioOptions): StudioController {
         (result) => {
           if (!isCurrent() || !isRecord(result) || !isBoardLike(result.board)) return;
           const insight = carriedInsight(previewBase.insight, result.insight, result.board);
-          setPreviewBoard(insight ? { ...result.board, insight } : result.board);
+          const board = presentCapture(previewBase, result.board, text, previewStyle, selected);
+          setPreviewBoard(insight ? { ...board, insight } : board);
         },
         () => undefined,
       );
@@ -590,7 +613,7 @@ export function useStudio(options: UseStudioOptions): StudioController {
     const timer = window.setTimeout(fire, wait);
     controller.signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
     return () => controller.abort();
-  }, [draft, busy, previewKey, previewDelay, view.activeId, previewBase, previewSelection, clearPreview, resolveCloud]);
+  }, [draft, busy, previewKey, previewDelay, view.activeId, previewBase, previewStyle, previewSelection, clearPreview, resolveCloud]);
 
   useEffect(() => {
     return () => {

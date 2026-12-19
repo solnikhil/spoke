@@ -759,7 +759,7 @@ test('creates a board, types a thought, undoes and redoes, reloads, and exports 
 
   await page.getByRole('button', { name: /^Board: Untitled board/ }).click();
   const menu = page.getByRole('menu', { name: 'Boards and board actions' });
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(2);
+  await expect(menu.getByRole('group', { name: 'Your boards' }).getByRole('menuitemradio')).toHaveCount(2);
   await expect(menu.getByRole('menuitemradio', { name: /Pocket Kyoto/ })).toHaveAttribute(
     'aria-checked',
     'false',

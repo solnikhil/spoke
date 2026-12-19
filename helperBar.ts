@@ -1,5 +1,6 @@
 import type { Board } from './model.ts';
-import { bounds, routeEdge } from './scene.ts';
+import { bounds } from './scene.ts';
+import { boardRoutes, routeLabel } from './routing.ts';
 
 type Rect = { x: number; y: number; w: number; h: number };
 type Camera = { x: number; y: number; k: number };
@@ -39,11 +40,9 @@ export function placeHelperBar(bar: HTMLElement, canvas: HTMLCanvasElement, boar
   let target = bounds(items);
   if (!items.length) {
     const edge = board.edges.find(edge => selected.has(edge.id));
-    const a = board.items.find(item => item.id === edge?.from);
-    const b = board.items.find(item => item.id === edge?.to);
-    if (!a || !b) return;
-    const { sx, sy, cx, cy, tx, ty, ex, ey } = routeEdge(a, b, edge);
-    target = { x: (sx + ex + 3 * (cx + tx)) / 8, y: (sy + ey + 3 * (cy + ty)) / 8, w: 0, h: 0 };
+    const route = edge && boardRoutes(board).get(edge.id);
+    if (!route) return;
+    target = { ...routeLabel(route), w: 0, h: 0 };
   }
 
   const stage = canvas.getBoundingClientRect();

@@ -184,6 +184,45 @@ test("parseStudioPlan treats low confidence as a no-op and rejects malformed pat
   assert.throws(() => parseStudioPlan(""), /invalid_model_output/);
 });
 
+test("new dashboard branches get connector space without moving the existing board", () => {
+  const dashboard = item("home", "Dashboard");
+  const board = boardOf([dashboard]);
+  const { board: next } = applyStudioPlan(board, plan({
+    patches: [
+      { op: "add", ref: "n1", text: "Total balance" },
+      { op: "add", ref: "n2", text: "Upcoming bills" },
+      { op: "connect", from: "home", to: "n1", label: "shows" },
+      { op: "connect", from: "home", to: "n2", label: "shows" },
+    ],
+    layout: [{ id: "n1", x: 276, y: 0, h: 96 }, { id: "n2", x: 276, y: 120, h: 96 }],
+  }));
+  const [home, first, second] = next.items;
+  assert.deepEqual(home, dashboard);
+  assert.ok(first.x - (home.x + home.w) >= 120);
+  assert.equal(first.x, second.x);
+  assert.ok(second.y - (first.y + first.h) >= 48);
+  assertNoOverlap(next);
+});
+
+test("successive dashboard turns add branches on both sides without shifting prior cards", () => {
+  let board: Board = boardOf([item("home", "Dashboard")]);
+  for (const text of ["Balance", "Transactions", "Alerts", "Subscriptions"]) {
+    const turn = plan({
+      patches: [{ op: "add", ref: "field", text }, { op: "connect", from: "home", to: "field", label: "contains" }],
+      layout: [{ id: "field", x: 275, y: 0, w: 200, h: 96 }],
+    });
+    const previous = structuredClone(board);
+    const preview = applyStudioPlan(board, turn, { preview: true }).board;
+    board = applyStudioPlan(board, turn).board;
+    assert.deepEqual(board.items.slice(0, -1), previous.items);
+    assert.equal(board.items.at(-1)!.y, preview.items.at(-1)!.y);
+    assertNoOverlap(board);
+  }
+  const branches = board.items.slice(1);
+  assert.equal(new Set(branches.map(n => n.x)).size, 1);
+  assert.ok(branches.some(n => n.y < 0) && branches.some(n => n.y > 0));
+});
+
 test("applyStudioPlan maps refs to new nodes, directs visuals and avoids collisions", () => {
   const board = boardOf([item("i1", "Teachers assign quizzes", { x: 0, y: 0 })]);
   const result = applyStudioPlan(
@@ -358,6 +397,21 @@ test("studio prompt limits context, carries previous insight and marks board-onl
   for (const rule of ["Never hallucinate", "previousInsight", "preview", "confidence", "Visual-only", "No-op"]) {
     assert.equal(STUDIO_SYSTEM.includes(rule), true, rule);
   }
+});
+
+test("Nexus recall uses bounded retired context without exposing editable references or changing the brief", () => {
+  const board = boardOf([
+    item("live", "Mobile tickets"),
+    item("archive", "Paper tickets", { status: "superseded" }),
+    ...Array.from({ length: 10 }, (_, index) => item(`past${index}`, `Retired design ${index}`, { status: "rejected" })),
+  ]);
+  const request: StudioRequest = { board, selected: [], text: "Why did we rule out paper tickets?", engine: "nexus", context: [], preview: false };
+  const recall = JSON.parse(buildStudioMessages(request).user);
+  assert.equal(recall.pastIdeas.length, 8);
+  assert.deepEqual(recall.pastIdeas[0], { text: "Paper tickets", status: "superseded" });
+  assert.deepEqual(recall.items.map((row: Item) => row.id), ["live"]);
+  assert.doesNotMatch(buildStudioMessages({ ...request, text: "Add ticket reminders" }).user, /Paper tickets/);
+  assert.doesNotMatch(buildBriefMessages({ board, title: "Trip", intent: "Build", engine: "nexus", destination: "other" }).user, /Paper tickets/);
 });
 
 test("studio prompt separates drawing new content from restyling existing nodes", () => {
@@ -983,6 +1037,39 @@ test("studio streams a Nexus plan into patches, layout and insight", async () =>
   assert.deepEqual(sent.selected, ["i1"]);
   assert.equal(sent.items[0].id, "i1");
   assert.equal(sent.preview, false);
+});
+
+test("Nexus fields use one editable feature and keep evidence and tentative fields out of scope", async () => {
+  upstreamCalls = [];
+  const fields = { op: "fields", subject: "Trip overview", fields: ["Destination", "Departure", "Platform"], status: "accepted", ref: "trip" };
+  const text = "The trip overview shows destination, departure and platform. Maybe also show the fare. I missed a connection.";
+  const evidence = "Traveler missed a connection";
+  const insight = { summary: "Trip planner", decisions: ["Show the trip overview"], questions: [], considerations: [] };
+  const patches = [fields, { op: "add", text: "Show fare", status: "proposed", kind: "feature" }, { op: "evidence", text: evidence }];
+  upstreamHandler = async () => nexusStream(studioPlanJson({ patches, layout: [], insight }));
+  const result = await post(STUDIO_ENDPOINT, studioBody({ text, board: { items: [], edges: [] }, selected: [] }));
+  assert.equal(result.status, 200);
+  const call = upstreamCalls[0].body;
+  assert.equal(call.model, "auto");
+  assert.match(call.messages[0].content, /"op":"fields"/);
+  assert.match(JSON.stringify(call.response_format.json_schema.schema), /"evidence"/);
+  const board = result.json.board;
+  assert.equal(board.items.length, 2);
+  assert.equal(board.items[0].text, "Trip overview: Destination; Departure; Platform");
+  assert.deepEqual(board.insight.considerations, [evidence]);
+  const id = board.items[0].id;
+  upstreamHandler = async () => nexusStream(studioPlanJson({ patches: [
+    { op: "fields", id, subject: fields.subject, fields: ["Destination", "Arrival", "Platform"] },
+  ], layout: [], insight }));
+  const edited = await post(STUDIO_ENDPOINT, studioBody({ board, selected: [id], text: "Actually arrival instead of departure" }));
+  const next = edited.json.board;
+  assert.equal(next.items.length, 2);
+  assert.equal(next.items[0].id, id);
+  assert.equal(next.items[0].status, "accepted");
+  assert.deepEqual(next.insight.considerations, [evidence]);
+  const prompt = buildBriefMessages({ board: next, title: "Trips", intent: "Build", destination: "other", engine: "nexus" });
+  assert.match(prompt.user, /Trip overview: Destination; Arrival; Platform/);
+  assert.doesNotMatch(prompt.user, /missed a connection|fare|Departure/i);
 });
 
 test("Nexus corrects an accidental duplicate then keeps brainstorm alternatives out of the brief", async () => {
