@@ -1,5 +1,40 @@
 # Spoke benchmark results
 
+## Festival lost-and-found · unseen session · 23 turns
+
+`npm run benchmark -- found --live` is a session written after the Shed fixes, on a different topic, in speech-recognizer style (missing punctuation, "its" for "it's", "cloud code" for "Claude Code"). Its 14 checks were fixed before the first run. Run 01 originally scored 11/14. Two of its misses were checker bugs: the insertion was correct but the ID pattern also matched a second card, and an extra rule explaining the blur failed the one-card blur check. After run 03, the rejection check also missed "paid" because the pattern was `/pay/`. No check was loosened to pass a wrong board. All rows below use the corrected checks.
+
+| Run | Checks | Misses | Median | p95 |
+|---|---:|---|---:|---:|
+| [01](found-nexus-01.json) | 13/14 | a comma-listed flow ("shows the claim code, checks ID, item is released") lost its links | 1,515 ms | 2,207 ms |
+| [02](found-nexus-02.json) | 14/14 | — | 1,579 ms | 2,002 ms |
+| [03](found-nexus-03.json) | 14/14 | — | 1,532 ms | 2,117 ms |
+| [04](found-nexus-04.json) | 14/14 | — | 1,580 ms | 2,014 ms |
+
+Fixes after run 01:
+- "Flow", "steps", "process", "journey", "pipeline" and "stages" now count as sequence words, so links stated that way are kept.
+- Spoken handoffs no longer need "only".
+- "Cloud code" and similar mishearings map to Claude Code.
+- "Hand this off to Codex" is recognized.
+- A flow named only in speech ("the hand back flow") resolves through the sentence that built it.
+- A grouping command that groups nothing now says why.
+- Named groups show their name in the outline.
+
+After the final prompt, [Shed 07](shed-nexus-07.json) scored 13/13 (median 1,467 ms) and [stress 08](stress-nexus-08.jsonl) scored 34/34.
+
+### Handoff round trip (real app, real MCP client)
+
+Run on 2026-12-20 against the dev server with an isolated `SPOKE_HANDOFF_DIR`:
+
+1. Typed a shortened festival session into chat. The hand-back steps came out chained.
+2. Said "Group all the privacy stuff together". The first attempt changed nothing. Replaying that request directly grouped the claim rules in 2 of 3 tries, and the prompt and explanation fixes above followed.
+3. Said "Send the hand back flow and the privacy stuff to cloud code". The handoff opened for Claude Code with all 5 cards in scope after the transcript fallback; the first attempt found only the 2 privacy cards.
+4. Nexus wrote the brief, which was approved and published.
+5. A stdio MCP client ran `list_handoffs`, `get_handoff` (8,141 characters, 5 items, 2 connections), `get_board_image` (PNG) and `report_progress` twice: started, then completed with evidence for 2 items.
+6. The handoff dialog showed both reports and the evidence, labeled as agent claims. "Mark verified" and "Flag concern" were stored separately and appear in Activity > Outline as "Verified by you" and "Flagged by you".
+
+The agent was a scripted MCP client, not a live T3 Code or Claude Code session. Spoke's MCP server isn't registered in this T3 Code install.
+
 ## Shed tool library · recorded session replay · 29 turns
 
 `npm run benchmark -- shed --live` replays the 29 final phrases from the manual test recording `Spoke-test-2026-12-19T20-36-45-064Z`, verbatim from the speech recognizer, including its mishearings ("rest" for "trust", "return that" for "return, then"). The 13 checks target what went wrong on the board in that session. All rows below are rescored with the final checks. The turn-16 check was loosened after run 5 so that an open question about deposits also counts as not approved. Model: `deepseek-v4p1-flash-1214-ultrafast`.

@@ -890,7 +890,7 @@ export function groundAdditions(request: StudioRequest, plan: StudioPlan): Studi
   return { ...plan, patches: kept, layout: plan.layout.filter(row => !dropped.has(row.id)) };
 }
 
-const AGENT_HANDOFF = /\b(?:send|hand ?(?:it |this |that )?off|ship|pass)\b[^.!?]*\bto (?:my )?(?:t ?3|t three|tea three|cursor|claude(?: code)?|codex)(?: code)?\b/i;
+const AGENT_HANDOFF = /\b(?:send|hand ?(?:it |this |that )?off|ship|pass)\b[^.!?]*\bto (?:my )?(?:t ?3|t three|tea three|cursor|claude(?: code)?|(?:cloud|clawed|clod|claud) code|codex)(?: code)?\b/i;
 
 /** "Send … to T3 Code" is an app command, never board content. */
 export function isAgentHandoff(text: string): boolean {
@@ -954,9 +954,13 @@ export function capturePlan(request: StudioRequest, plan: StudioPlan, visualRequ
   })
     : plan.patches.filter(patch => patch.op !== "group").map(patch =>
     patch.op === "add" && patch.group ? { ...patch, group: undefined } : patch);
+  // A grouping command that groups nothing must say why instead of silently doing nothing.
+  if (grouping && !request.selected.length && !patches.some(patch => patch.op === "group" && patch.ids.length) && !plan.insight.answer) {
+    plan = { ...plan, insight: { ...plan.insight, answer: `I couldn't tell which notes are about ${named ?? "that"}. Select them and say "group these", or name a word they share.` } };
+  }
   if (structured || !request.text) return { ...plan, patches };
   const existing = new Set(request.board.items.map(item => item.id));
-  const linked = /\b(?:then|next|first|before|after|between|in between|insert|applies? to|governs?|depends? on|requires?|needs?|triggers?|sends?|leads? to|flows? to|connect|link|arrow|belongs? to|part of|contains?|includes?)\b/i.test(request.text);
+  const linked = /\b(?:then|next|first|flows?|steps|process|journey|pipeline|sequence|stages?|before|after|between|in between|insert|applies? to|governs?|depends? on|requires?|needs?|triggers?|sends?|leads? to|flows? to|connect|link|arrow|belongs? to|part of|contains?|includes?)\b/i.test(request.text);
   const tentative = tentativeStart.test(request.text);
   const flowSteps = new Set(request.board.edges.filter(edge => /^(?:then|next|after(?:wards)?|followed by|leads? to|goes to|continues to)$/i.test((edge.label ?? "").trim()))
     .flatMap(edge => [edge.from, edge.to]));
@@ -985,7 +989,7 @@ export const STUDIO_SYSTEM = [
   '- add {op:"add", text, kind?, status?, after?, group?, ref?} creates a node. Give every new node a unique ref (n1, n2, ...) when layout, connect or later patches refer to it.',
   '- edit {op:"edit", id, text?, kind?, status?} rewords or reclassifies one existing node.',
   '- supersede {op:"supersede", id, text, kind?, status?} replaces a node whose subject changed; the old node is retired and the new one inherits its position and edges.',
-  '- reject {op:"reject", id} retires a node; defer {op:"defer", id} parks it. connect {op:"connect", from, to, label?} adds an edge; disconnect {op:"disconnect", from, to?} removes one. group {op:"group", ids, name?, ungroup?}: name is a short topic label in the speaker\'s words, such as "Trust". question {op:"question", id?|text, after?, ref?} / decision {op:"decision", id?|text, after?, ref?}.',
+  '- reject {op:"reject", id} retires a node; defer {op:"defer", id} parks it. connect {op:"connect", from, to, label?} adds an edge; disconnect {op:"disconnect", from, to?} removes one. group {op:"group", ids, name?, ungroup?}: name is a short topic label in the speaker\'s words, such as "Trust". For "group the X stuff", group the notes that plausibly belong to X even if none uses that word (claim checks and blurred photos belong to "privacy"); leave a group out only when nothing plausibly fits. question {op:"question", id?|text, after?, ref?} / decision {op:"decision", id?|text, after?, ref?}.',
   "- Kinds: actor, action, feature, constraint, question, goal, note, decision. Statuses: accepted, proposed, open, deferred, rejected.",
   "- Use existing ids exactly as given. Never invent ids for existing nodes and never duplicate a live node or edge. At most 24 patches.",
   "",

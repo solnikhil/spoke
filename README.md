@@ -1,5 +1,7 @@
 # Spoke
 
+See [SUBMISSION.md](SUBMISSION.md) for the buildathon overview and results, and [DEMO.md](DEMO.md) for a 3-minute demo script.
+
 Spoke turns a conversation into an editable whiteboard, a project notebook and a coding brief. Start with "Recurring payments. Remind before renewal. Maybe by email?" Then say "Actually, use in-app instead of email." Review and approve the exact brief and image before publishing.
 
 ## Capture styles

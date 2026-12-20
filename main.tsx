@@ -1958,7 +1958,8 @@ function App({ initial }: { initial: AppState }) {
     }
     const groups = clusters.map((cluster, i) => ({
       key: cluster.key,
-      label: `Cluster ${i + 1} · ${cluster.items.length} ${cluster.items.length === 1 ? 'thought' : 'thoughts'}`,
+      // Named groups ("privacy") show their name; generic ids (g1) keep the numbered label.
+      label: `${/^g\d+(?:-\d+)?$/i.test(cluster.key) ? `Cluster ${i + 1}` : cluster.key.replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase())} · ${cluster.items.length} ${cluster.items.length === 1 ? 'thought' : 'thoughts'}`,
       items: cluster.items,
     }));
     if (solo.length > 0) {
@@ -2253,7 +2254,8 @@ function App({ initial }: { initial: AppState }) {
           let scoped = '';
           if (target) {
             const doc = activeDocOf(latestRef.current);
-            const { ids, missing } = resolveSpokenScope(doc?.board ?? { items: [], edges: [] }, target.split('\u001f'));
+            const { ids, missing } = resolveSpokenScope(doc?.board ?? { items: [], edges: [] }, target.split('\u001f'),
+              (doc?.transcript ?? []).map((entry) => entry.text));
             dispatch({ type: 'select', ids });
             if (ids.length) {
               scoped = ` with ${ids.length} selected ${ids.length === 1 ? 'thought' : 'thoughts'}`;

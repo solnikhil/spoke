@@ -7,11 +7,12 @@ import integrity from './benchmarkIntegrity.ts';
 import concepts from './benchmarkConcepts.ts';
 import gallery from './benchmarkGallery.ts';
 import shed from './benchmarkShed.ts';
+import found from './benchmarkFound.ts';
 import { evaluate, requestNexus } from './benchmarkRunner.ts';
 import { localCapture, stress } from './benchmarkStress.ts';
 import { inferIntent } from './thinkingModes.ts';
 
-const conversational = [...stress, gallery, shed];
+const conversational = [...stress, gallery, shed, found];
 const scenarios = [messy, ideas, integrity, visual, speed, memory];
 const args = process.argv.slice(2);
 const live = args.includes('--live');
@@ -22,7 +23,7 @@ const ids = args.filter(arg => arg !== '--live' && arg !== '--local')
 const all = [...scenarios, concepts, ...conversational];
 if (ids.some(id => !all.some(s => s.id === id))) throw new Error('Unknown benchmark');
 const selected = ids.length ? all.filter(s => ids.includes(s.id)) : scenarios;
-if (local && selected.some(s => !conversational.includes(s))) throw new Error('--local requires gallery, shed, stress or one of its cases');
+if (local && selected.some(s => !conversational.includes(s))) throw new Error('--local requires gallery, shed, found, stress or one of its cases');
 const turns = selected.reduce((count, s) => count + s.turns.length, 0);
 console.error(local ? `Local interpreter: ${turns} turns, no upstream requests.` :
   `${live ? 'Live Nexus' : 'Offline plan only'}: ${turns} turns, up to ${turns * 2} upstream requests including format retries.`);

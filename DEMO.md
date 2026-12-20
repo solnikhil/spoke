@@ -1,0 +1,65 @@
+# Spoke demo script (about 3 minutes)
+
+Before recording:
+- Start the server: `npm run dev -- --port 5184`. Open http://127.0.0.1:5184 in a fresh browser profile so the board is empty.
+- Choose the microphone and a speech provider in Settings, and pick Nexus as the engine.
+- If you'll show the agent reading the handoff, register Spoke's MCP server in the agent first. The handoff dialog has copyable steps for each destination.
+- Record at 1440 px wide with the system cursor visible. Speak naturally; the point of the demo is that you never type.
+
+## 0:00 – 0:20 · The problem
+
+Say to camera: "When I brainstorm out loud, the ideas end up scattered across voice memos, sticky notes and a chat window. Then I have to rewrite all of it into a prompt for a coding agent. Spoke turns talking into a board, and the board into an agent brief."
+
+## 0:20 – 1:20 · Think out loud
+
+Click the mic and say these lines, pausing about a second after each:
+
+1. "So I want to build a lost and found for music festivals."
+2. "When a volunteer logs an item. Take a photo, then pick a category, then tag where it was found."
+3. "And then it gets a shelf number."
+4. "Wait, actually put a quick check for ID cards before the shelf number."
+5. "Matches show up as blurred photo cards with a claim button."
+6. "You have to describe one detail that is not visible in the photo before you can claim."
+
+Point out while it happens:
+- Each turn lands on the canvas in about 1.5 s. Nexus Auto runs every turn.
+- The steps chain into a flow on their own.
+- "Put X before Y" re-links the flow instead of adding a duplicate.
+- The claim rule is drawn as a constraint, not an ordinary note.
+
+## 1:20 – 1:50 · Change your mind
+
+7. "What about paying volunteers per item returned?"
+8. "Nah, forget it, that creates weird incentives."
+9. "Why did we drop the volunteer payments?"
+
+Point out:
+- The rejected idea leaves the canvas but stays in the outline.
+- The recall answer quotes your own reason and doesn't touch the board.
+
+## 1:50 – 2:10 · Organize by voice
+
+10. "Group all the privacy stuff together."
+
+Point out the named group label. Open **Activity > Outline** to show the group and the original words behind each card.
+
+## 2:10 – 2:50 · Hand off
+
+11. "Send the logging flow and the privacy stuff to cloud code."
+
+Point out:
+- The review opens already scoped to those cards, with Claude Code selected even though the recognizer heard "cloud code".
+- Nexus writes the brief, and the PNG matches the scope exactly.
+- Nothing leaves the machine until you tick **Approve** and click **Publish snapshot**.
+
+If an agent is connected, switch to it and ask it to list Spoke handoffs and plan the top one. Switch back, click **Agent progress**, and show its report labeled "claims, not verification". Then click **Mark verified** on one card.
+
+## 2:50 – 3:00 · Close
+
+Say: "Talk, correct yourself, organize, hand off. The agent's work comes back to the same board, and only you can mark it verified."
+
+## If something goes wrong on camera
+
+- If a card lands wrong, say "Actually …" and it is edited in place. That's worth showing anyway.
+- If a grouping finds nothing, Spoke now says why. Select the cards and say "group these".
+- If the brief is slow, the dialog shows "Composing the Nexus brief…". Choose **Local** to build the brief without Nexus.

@@ -189,3 +189,77 @@ test('asking why an idea was dropped recalls the sentence that dropped it', asyn
   assert.equal(plan.patches.length, 0);
   assert.equal(plan.insight.answer, 'It turns Shed into a marketplace.');
 });
+
+test('a named flow listed with commas keeps its sequence links', () => {
+  const said = plan([
+    { op: 'add', text: 'Attendee shows the claim code', kind: 'action', ref: 'a' },
+    { op: 'add', text: 'Volunteer checks ID', kind: 'action', ref: 'b' },
+    { op: 'add', text: 'Item is released', kind: 'action', ref: 'c' },
+    { op: 'connect', from: 'a', to: 'b', label: 'then' },
+    { op: 'connect', from: 'b', to: 'c', label: 'then' },
+  ]);
+  const text = 'Different thing, the hand back flow. Attendee shows the claim code, volunteer checks ID, item is released.';
+  const kept = capturePlan(request(text), said);
+  assert.equal(kept.patches.filter(patch => patch.op === 'connect').length, 2);
+  assert.equal(parseSpokenHandoff(text), null);
+});
+
+test('spoken handoffs work without "only" and with common mishearings of the agent name', () => {
+  assert.deepEqual(parseSpokenHandoff('Send the hand back flow and the privacy stuff to cloud code.'),
+    { destination: 'claude-code', targets: ['hand back flow', 'privacy stuff'] });
+  assert.deepEqual(parseSpokenHandoff('hand this off to codex'), { destination: 'codex', targets: [] });
+  assert.equal(parseSpokenHandoff('Hand the receipt to the customer.'), null);
+  const kept = capturePlan(request('Send the hand back flow and the privacy stuff to cloud code.'),
+    plan([{ op: 'add', text: 'Send to Claude Code', kind: 'note', ref: 'n1' }]));
+  assert.equal(kept.patches.length, 0);
+});
+
+test('a grouping command that groups nothing explains why', () => {
+  const none = capturePlan(request('Group all the privacy stuff together.'), plan([]));
+  assert.match(none.insight.answer ?? '', /privacy/);
+  const done = capturePlan(request('Group all the privacy stuff together.'), plan([{ op: 'group', ids: ['home'], name: 'Privacy' }]));
+  assert.equal(done.insight.answer, undefined);
+});
+
+test('a flow named only in speech resolves through the sentence that built it', () => {
+  const board: Board = {
+    items: [
+      item('p', 'People cannot claim items that are not theirs', { kind: 'constraint', group: 'privacy' }),
+      item('a', 'Attendee shows the claim code', { kind: 'action' }),
+      item('b', 'Volunteer checks ID', { kind: 'action' }),
+      item('c', 'Item is released', { kind: 'action' }),
+    ],
+    edges: [{ id: 'e1', from: 'a', to: 'b', label: 'then' }, { id: 'e2', from: 'b', to: 'c', label: 'then' }],
+  };
+  const said = ['Different thing, the hand back flow. Attendee shows the claim code, volunteer checks ID, item is released.',
+    'Send the hand back flow and the privacy stuff to cloud code.'];
+  const { ids, missing } = resolveSpokenScope(board, ['hand back flow', 'privacy stuff'], said);
+  assert.deepEqual(ids.sort(), ['a', 'b', 'c', 'p']);
+  assert.deepEqual(missing, []);
+  assert.deepEqual(resolveSpokenScope(board, ['hand back flow']).missing, ['hand back flow']);
+});
+
+test('a spoken flow follows sequence links and attached rules, not actor or architecture links', () => {
+  const board: Board = {
+    items: [
+      item('vol', 'Volunteers at the info tent', { kind: 'actor' }),
+      item('log', 'Volunteer logs a found item', { kind: 'action' }),
+      item('photo', 'Take a photo of the item', { kind: 'action' }),
+      item('shelf', 'Item gets a shelf number', { kind: 'action' }),
+      item('sec', 'ID cards go straight to security', { kind: 'action' }),
+      item('rule', 'Shelf numbers are never reused', { kind: 'constraint' }),
+      item('tab', 'Volunteer tablet', { kind: 'feature' }),
+      item('api', 'API', { kind: 'feature' }),
+    ],
+    edges: [
+      { id: 'a', from: 'vol', to: 'log', label: 'logs' },
+      { id: 'b', from: 'log', to: 'photo', label: 'then' },
+      { id: 'c', from: 'photo', to: 'shelf', label: 'then' },
+      { id: 'd', from: 'photo', to: 'sec', label: 'if ID card' },
+      { id: 'e', from: 'rule', to: 'shelf', label: 'applies to' },
+      { id: 'f', from: 'tab', to: 'api', label: 'talks to' },
+    ],
+  };
+  const { ids } = resolveSpokenScope(board, ['logging flow']);
+  assert.deepEqual(ids.sort(), ['log', 'photo', 'rule', 'sec', 'shelf']);
+});
