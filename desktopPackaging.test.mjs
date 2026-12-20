@@ -151,12 +151,13 @@ test('builder.cjs reads signing settings from the process environment', () => {
 });
 
 test('repository packaging configuration passes the readiness check', () => {
-  const clean = checkConfig(ROOT, CLEAN_ENV);
+  // A fresh checkout has not built desktop/dist yet; the built check runs after `npm run release`.
+  const clean = checkConfig(ROOT, CLEAN_ENV, { requireBuiltSources: false });
   assert.equal(clean.settings.signed, false);
   assert.equal(clean.config.publish, null);
   assert.equal(clean.config.files.includes('updates.cjs'), false);
   assert.ok(clean.config.files.includes('diagnostics.cjs'));
-  const signed = checkConfig(ROOT, SIGNED_ENV);
+  const signed = checkConfig(ROOT, SIGNED_ENV, { requireBuiltSources: false });
   assert.equal(signed.settings.signed, true);
   assert.equal(signed.config.forceCodeSigning, true);
   assert.ok(signed.config.files.includes('updates.cjs'));
@@ -307,7 +308,7 @@ test('privacy scanner flags credentials and machine paths without echoing values
 
 test('CI workflow and desktop scripts keep the reliability checks wired', () => {
   const workflow = readFileSync(path.join(ROOT, '.github', 'workflows', 'windows.yml'), 'utf8');
-  assert.match(workflow, /node ci\/package\.mjs\n/);
+  assert.match(workflow, /node ci\/package\.mjs\r?\n/); // Windows checkouts use CRLF
   assert.match(workflow, /node ci\/package\.mjs --built --report reports\/package\.json/);
   assert.match(workflow, /node ci\/privacy\.mjs reports/);
   assert.match(workflow, /desktop\/dist\/smoke-\*\/diagnostics\//);
