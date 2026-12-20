@@ -68,18 +68,15 @@ export function VoiceBar({ session, draft, voice, children }: {
       <span className="record-source">Listening · {voice}</span>
     </div>
     <span ref={caption} className={`heard${draft ? '' : ' is-empty'}`} role="status">{draft
-      ? marks.size
-        ? (() => {
-            let index = -1;
-            return words.map((part, key) => {
-              if (!part.trim()) return part;
-              index++;
-              return marks.has(index)
-                ? <mark key={key} className="unsure" title="The recognizer changed this word while you spoke; it may be misheard">{part}</mark>
-                : part;
-            });
-          })()
-        : draft
+      ? words.map((part, key) => {
+          if (!part.trim()) return part;
+          const index = key / 2 - (words[0] ? 0 : 1);
+          return <span className="caption-word" key={key + ':' + part}>
+            {marks.has(index)
+              ? <mark className="unsure" title="The recognizer changed this word while you spoke; it may be misheard">{part}</mark>
+              : part}
+          </span>;
+        })
       : 'Speak a thought or a command…'}</span>
     {children}
   </div>;

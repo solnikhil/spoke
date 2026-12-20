@@ -940,7 +940,7 @@ export default function Handoff({ board, boardId, focusItem, title, selected, on
   } else if (idTooLong && limits) {
     blocker = `An item or connection ID is longer than the ${limits.idChars}-character limit.`;
   } else if (image.status === 'loading') {
-    blocker = 'Rendering the exact PNG…';
+    blocker = 'Preparing the preview…';
   } else if (image.status === 'error') {
     blocker = 'The PNG could not be rendered. Refresh the image before publishing.';
   } else if (imageTooLarge) {
@@ -1215,7 +1215,6 @@ export default function Handoff({ board, boardId, focusItem, title, selected, on
               <Send size={18} strokeWidth={2.2} />
             </span>
             <div className="sp-hf-brand-text">
-              <p className="sp-hf-eyebrow">Spoke · Handoff</p>
               <h1 id={`${baseId}-heading`}>Review before you publish</h1>
             </div>
           </div>
@@ -1247,8 +1246,7 @@ export default function Handoff({ board, boardId, focusItem, title, selected, on
             <section className="sp-hf-panel sp-hf-panel-stage" aria-labelledby={`${baseId}-image`}>
               <div className="sp-hf-panel-head">
                 <div>
-                  <p className="sp-hf-eyebrow">Board image</p>
-                  <h2 id={`${baseId}-image`}>Exact matching PNG</h2>
+                  <h2 id={`${baseId}-image`}>Board preview</h2>
                 </div>
                 <div className="sp-hf-actions">
                   <button type="button" className="sp-hf-btn sp-hf-btn-sm" onClick={() => void handleCopyImage()} disabled={!imageReady}>
@@ -1265,7 +1263,7 @@ export default function Handoff({ board, boardId, focusItem, title, selected, on
                 {image.status === 'loading' && (
                   <div className="sp-hf-stage-state" role="status">
                     <Loader2 size={22} className="sp-hf-spin" />
-                    <strong>Rendering the exact PNG</strong>
+                    <strong>Preparing the preview</strong>
                     <span>Using the current scope and board content.</span>
                   </div>
                 )}
@@ -1410,8 +1408,7 @@ export default function Handoff({ board, boardId, focusItem, title, selected, on
             <section className="sp-hf-panel sp-hf-spaces" aria-labelledby={`${baseId}-spaces`}>
               <div className="sp-hf-panel-head sp-hf-panel-head-tight">
                 <div>
-                  <p className="sp-hf-eyebrow">Grouped by space</p>
-                  <h2 id={`${baseId}-spaces`}>What this snapshot includes</h2>
+                  <h2 id={`${baseId}-spaces`}>Included items</h2>
                 </div>
                 <div className="sp-hf-actions">
                   <span className="sp-hf-muted-note">
@@ -1452,8 +1449,7 @@ export default function Handoff({ board, boardId, focusItem, title, selected, on
             <section className="sp-hf-panel sp-hf-settings" aria-labelledby={`${baseId}-setup`}>
               <div className="sp-hf-panel-head">
                 <div>
-                  <p className="sp-hf-eyebrow">Setup</p>
-                  <h2 id={`${baseId}-setup`}>Scope, task, engine and destination</h2>
+                  <h2 id={`${baseId}-setup`}>Handoff settings</h2>
                 </div>
               </div>
               <div className="sp-hf-panel-body">
@@ -1686,7 +1682,6 @@ export default function Handoff({ board, boardId, focusItem, title, selected, on
             <section className="sp-hf-panel" aria-labelledby={`${baseId}-publish`}>
               <div className="sp-hf-panel-head">
                 <div>
-                  <p className="sp-hf-eyebrow">Publish</p>
                   <h2 id={`${baseId}-publish`}>Local snapshots</h2>
                 </div>
                 {serviceReady && (

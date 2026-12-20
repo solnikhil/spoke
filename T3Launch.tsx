@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Copy, Download } from 'lucide-react';
 import { brief, scope, type Board } from './model.ts';
 import { exportPNG } from './scene.ts';
 import { writeBrief } from './studio.ts';
@@ -39,6 +40,7 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
   const [receipt, setReceipt] = useState<string | null>(null);
   const [publishedId, setPublishedId] = useState('');
   const [outcome, setOutcome] = useState<'idle' | 'sending' | 'accepted' | 'failed' | 'unknown'>('idle');
+  const [copied, setCopied] = useState(false);
   const sent = useRef(false);
   const branch = selected.some(id => board.items.some(item => item.id === id));
   useEffect(() => {
@@ -49,14 +51,10 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
         setMessage('Select accepted or open objects, or clear the selection to use the board.');
         return;
       }
-      const response = await fetch(`${endpoint}?destination=t3`, { signal });
-      if (!response.ok) throw new Error();
-      const info = await response.json();
-      if (!info.configured) {
-        setMessage('T3 Code is not connected. Set SPOKE_T3_MCP_URL on the Spoke server and restart it. Nothing was sent.');
-        return;
-      }
-      setTarget(`${info.endpoint} / ${info.project || 'New scratch workspace'}`);
+      const info = await fetch(`${endpoint}?destination=t3`, { signal })
+        .then(response => response.ok ? response.json() : null).catch(() => null);
+      if (signal.aborted) return;
+      if (info?.configured) setTarget(info.project || 'New scratch workspace');
       const png = await blobToDataUrl(await exportPNG(snapshot));
       if (signal.aborted) return;
       setImage(png);
@@ -66,7 +64,9 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
       const text = engine === 'local' ? local : await writeBrief({ board: context, title, intent, destination: 't3', engine }, signal).catch(() => '');
       if (signal.aborted) return;
       setPrompt(text || local);
-      setMessage(`${text ? '' : 'AI unavailable. Using local notes. '}Publish this snapshot locally and send the message and image to a new T3 Code planning thread. Edits require approval.`);
+      setMessage(info?.configured
+        ? `${text ? '' : 'Using the local brief. '}Starting a thread saves a local snapshot and sends this brief and image. Edits require approval.`
+        : 'T3 Code is offline or unconfigured. Copy the brief and download the image to use them in a new thread.');
     }
     void prepare().catch(() => { if (!signal.aborted) setMessage('Could not prepare this board. Nothing was sent.'); });
     return () => controller.abort();
@@ -101,7 +101,7 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
       const connection = await direct('connect');
       if (connection.status !== 'ready') {
         if (connection.status === 'authorize') setAuth(safeExternalUrl(connection.url));
-        setMessage(connection.message || 'T3 Code is not ready.');
+        setMessage(connection.status === 'authorize' && connection.url ? 'Authorize Spoke in the new tab, then return here to start the thread.' : connection.message || 'T3 Code is not ready.');
         return;
       }
       const published = await createHandoff({
@@ -132,7 +132,7 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
       if (connection.status !== 'ready') {
         if (connection.status === 'authorize') setAuth(safeExternalUrl(connection.url));
         setOutcome(previous => (previous === 'accepted' ? previous : 'failed'));
-        setMessage(connection.message || 'T3 Code is not ready.');
+        setMessage(connection.status === 'authorize' && connection.url ? 'Authorize Spoke in the new tab, then return here to start the thread.' : connection.message || 'T3 Code is not ready.');
         return;
       }
       await deliver(publishedId);
@@ -145,15 +145,39 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
   }
   const retryable = sent.current && publishedId !== '' && (outcome === 'failed' || outcome === 'unknown');
   return <div className="launch">
-    {target && <strong>{target}</strong>}
-    {target && <div className="launch-scope">{branch ? 'Selected branch' : 'Board'} · {snapshot.items.length} included · Planning only</div>}
-    {image && <img src={image} alt="Board scope for T3 Code" />}
-    {prompt !== null && <textarea aria-label="First agent message" value={prompt} disabled={busy || sent.current} onChange={e => setPrompt(e.target.value)} />}
-    <p role="status">{message}</p>
-    {publishedId && <div className="launch-scope">Published locally: <code>{publishedId}</code>. Open handoff review to manage or revoke this snapshot.</div>}
-    {auth && <a href={auth} target="_blank" rel="noreferrer">Authorize T3 Code</a>}
-    {receipt && <a href={receipt} target="_blank" rel="noreferrer">Open thread</a>}
-    {image && !sent.current && <button className="btn btn-primary" disabled={!prompt?.trim() || busy} onClick={launch}>Publish and start agent</button>}
-    {image && retryable && <button className="btn btn-primary" disabled={busy} onClick={retry}>Retry launch</button>}
+    <div className="launch-meta">
+      <strong>{title}</strong>
+      <span>{branch ? 'Selected branch' : 'Board'} · {snapshot.items.length} included · Planning only</span>
+    </div>
+    {image && <div className="launch-review">
+      <div className="launch-attachment">
+        <div className="launch-label">Board image
+          <a href={image} download="spoke-board.png"><Download size={14}/> PNG</a>
+        </div>
+        <div className="launch-preview"><img src={image} alt="Board scope for T3 Code" /></div>
+      </div>
+      <div className="launch-brief">
+        <div className="launch-label">First message
+          <button type="button" disabled={!prompt} onClick={async () => {
+            try { await navigator.clipboard.writeText(prompt!); setCopied(true); }
+            catch { setMessage('Select the message and copy it manually.'); }
+          }}><Copy size={14}/>{copied ? 'Copied' : 'Copy'}</button>
+        </div>
+        <textarea aria-label="First agent message" placeholder="Preparing your brief…" value={prompt ?? ''} disabled={prompt === null || busy || sent.current} onChange={e => { setPrompt(e.target.value); setCopied(false); }} />
+      </div>
+    </div>}
+    {!target && prompt !== null && <details><summary>Connect T3 Code</summary>
+      <p>Run <code>t3 mcp url</code> in a terminal. In Spoke’s <code>.env.local</code>, set <code>SPOKE_T3_MCP_URL</code> to that URL. Restart Spoke and reopen this board.</p>
+    </details>}
+    {publishedId && <div className="launch-scope">Snapshot saved locally. Manage it in handoff review.</div>}
+    <div className="launch-footer">
+      <div>{target && <strong>{target}</strong>}<p role="status">{message}</p></div>
+      <div className="launch-actions">
+        {auth && <a href={auth} target="_blank" rel="noreferrer">Authorize T3 Code <ArrowUpRight size={15}/></a>}
+        {receipt && <a href={receipt} target="_blank" rel="noreferrer">Open thread <ArrowUpRight size={15}/></a>}
+        {target && image && !sent.current && <button className="btn btn-primary" disabled={!prompt?.trim() || busy} onClick={launch}>{busy ? 'Connecting…' : 'Publish and start agent'}</button>}
+        {image && retryable && <button className="btn btn-primary" disabled={busy} onClick={retry}>Retry launch</button>}
+      </div>
+    </div>
   </div>;
 }

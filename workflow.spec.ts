@@ -715,3 +715,40 @@ test('changing branches resets approval and clearing every branch blocks publish
 
   expectOnlyVaultBackups(net);
 });
+
+for (const configured of [false, true]) {
+  test(`T3 review keeps the brief and PNG available during ${configured ? 'authorization' : 'offline use'}`, async ({ page }) => {
+    await installSpeechStub(page);
+    await prepareLocalPage(page);
+    const actions: string[] = [];
+    await page.route('**/__spoke/direct*', route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { configured } });
+      actions.push(route.request().postDataJSON().action);
+      return route.fulfill({ json: { status: 'authorize', url: 'https://example.com/authorize' } });
+    });
+    await page.goto('/');
+    await openExampleBoard(page);
+    await page.locator('.mic-btn').click();
+    await page.getByRole('button', { name: 'Turn on microphone' }).click();
+    await fireSpeechStart(page);
+    await fireSpeechResult(page, 0, [finalResult('Hand off this thing to T3 Code.')]);
+    const message = page.getByLabel('First agent message');
+    await expect(message).toHaveValue(/Pocket Kyoto/);
+    await message.fill('My edited plan');
+    await expect(page.locator('.launch a[download]')).toHaveAttribute('href', /^data:image\/png/);
+    const publish = page.getByRole('button', { name: 'Publish and start agent' });
+    if (configured) {
+      await publish.click();
+      await expect(page.getByRole('link', { name: 'Authorize T3 Code' })).toBeVisible();
+    } else {
+      await expect(publish).toHaveCount(0);
+      await expect(page.getByText('Connect T3 Code', { exact: true })).toBeVisible();
+    }
+    for (const width of [1096, 700, 320]) {
+      await page.setViewportSize({ width, height: 780 });
+      await expect.poll(() => page.locator('.launch').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await expect(message).toHaveValue('My edited plan');
+    expect(actions).toEqual(configured ? ['connect'] : []);
+  });
+}

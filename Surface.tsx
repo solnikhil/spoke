@@ -79,7 +79,7 @@ const UI_FONT = '"DM Sans Variable", "DM Sans", system-ui, sans-serif';
 const ACCENT = "#1273ee";
 const GRID = 24;
 const SPRING_MS = 300;
-const SPRING_FROM = 0.94;
+
 const SPRING_W0 = Math.sqrt(170);
 const SPRING_ZETA = 16 / (2 * Math.sqrt(170));
 const SPRING_WD = SPRING_W0 * Math.sqrt(1 - SPRING_ZETA * SPRING_ZETA);
@@ -212,7 +212,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
   const setToolRef = useRef(setTool);
   const dragRef = useRef<Drag | null>(null);
   const previewRef = useRef<Record<string, Patch> | null>(null);
-  const animRef = useRef<{ ids: Set<string>; start: number } | null>(null);
+  const animRef = useRef(new Map<string, { start: number; fresh: boolean }>());
   const rafRef = useRef(0);
   const ptrs = useRef(new Map<number, Pt>());
   const spaceHeld = useRef(false);
@@ -223,6 +223,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
   const hovered = useRef<string | undefined>(undefined);
   const zoomFrame = useRef(0);
   const zoomTarget = useRef(1);
+  const previousItems = useRef(new Map<string, Item>());
   const seenRef = useRef<Set<string> | null>(null);
   const imeRef = useRef(0);
   const guidesRef = useRef<{ guides: Guide[]; spacings: Spacing[] }>({ guides: [], spacings: [] });
@@ -248,28 +249,21 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     const ctx = cv.getContext("2d");
     if (!ctx) return;
     const cam = camRef.current;
-    let settle = 1;
-    let animIds: Set<string> | null = null;
-    const an = animRef.current;
-    if (an) {
-      const t = (performance.now() - an.start) / SPRING_MS;
-      if (t >= 1) animRef.current = null;
-      else {
-        settle = SPRING_FROM + (1 - SPRING_FROM) * springAt((t * SPRING_MS) / 1000);
-        animIds = an.ids;
-      }
+    const motion = animRef.current;
+    const now = performance.now();
+    for (const [id, entry] of motion) {
+      if (now - entry.start >= SPRING_MS) motion.delete(id);
     }
     const pv = previewRef.current;
     const base = boardRef.current;
     const b =
-      pv || animIds
+      pv
         ? {
             ...base,
             items: followArrows(base.items.map((it) => {
               let o = it;
               const p = pv?.[it.id];
               if (p) o = { ...o, ...p };
-              if (animIds?.has(it.id)) o = { ...o, x: o.x + (o.w * (1 - settle)) / 2, y: o.y + (o.h * (1 - settle)) / 2, w: o.w * settle, h: o.h * settle };
               return o;
             })),
           }
@@ -318,7 +312,6 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
         return grow(ctx, { ...item, text: editing.text });
       }) };
     }
-    const now = performance.now();
     fading.current = fading.current.filter(fade => fade.until > now && !fade.board.items.some(old => b.items.some(item => item.id === old.id)));
     for (const fade of fading.current) {
       ctx.save();
@@ -327,7 +320,21 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       paintGhost(ctx, fade.board, { items: [...b.items, ...fade.board.items], edges: fade.board.edges });
       ctx.restore();
     }
-    paint(ctx, painted, dg?.t === "erase" ? dg.ids : undefined, editing?.id, ghostContext ?? undefined);
+    paint(ctx, painted, dg?.t === "erase" ? dg.ids : undefined, editing?.id, ghostContext ?? undefined, motion.size ? (item) => {
+      const entry = motion.get(item.id);
+      if (!entry) return false;
+      // Transform the painted card without changing text wrapping or hit targets.
+      const t = Math.max(0, (now - entry.start) / SPRING_MS);
+      const remaining = (1 - t) ** 3;
+      const scale = entry.fresh ? 1 - .055 * remaining : 1 + .023 * Math.sin(Math.PI * t);
+      const cx = item.x + item.w / 2, cy = item.y + item.h / 2;
+      ctx.save();
+      ctx.globalAlpha *= 1 - (entry.fresh ? .65 : .24) * remaining;
+      ctx.translate(cx, cy + (entry.fresh ? 9 * remaining / cam.k : 0));
+      ctx.scale(scale, scale);
+      ctx.translate(-cx, -cy);
+      return true;
+    } : undefined);
     firstDraft.current = null;
     if (ghost && ghostContext) {
       ctx.save();
@@ -566,7 +573,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       ctx.strokeRect(vx + .75, vy + .75, Math.max(0, vw - 1.5), Math.max(0, vh - 1.5));
       ctx.restore();
     }
-    if (animIds || trail.current.length || fading.current.length) rafRef.current = requestAnimationFrame(draw);
+    if (motion.size || trail.current.length || fading.current.length) rafRef.current = requestAnimationFrame(draw);
   }, []);
 
   const schedule = useCallback(() => {
@@ -808,6 +815,22 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
     const seen = seenRef.current;
     seenRef.current = new Set(board.items.map((i) => i.id));
     const fresh = seen ? board.items.filter((i) => !seen.has(i.id)) : [];
+    const previous = previousItems.current;
+    previousItems.current = new Map(board.items.map(item => [item.id, item]));
+    if (reduced) animRef.current.clear();
+    else if (seen) {
+      const start = performance.now();
+      let order = 0;
+      for (const item of board.items) {
+        const old = previous.get(item.id);
+        if (!seen.has(item.id)) {
+          animRef.current.set(item.id, { start: start + Math.min(order++, 5) * 22, fresh: true });
+        } else if (old && (item.text !== old.text || item.status !== old.status ||
+          item.color !== old.color || item.kind !== old.kind || item.emphasis !== old.emphasis)) {
+          animRef.current.set(item.id, { start, fresh: false });
+        }
+      }
+    }
     if (fresh.length) {
       if (!seen?.size && canvasRef.current && (firstDraft.current || fresh.some(item => item.presentation))) {
         const { w, h } = sizeRef.current;
@@ -821,8 +844,6 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
           return;
         }
       }
-      const cur = animRef.current;
-      if (!reduced && (!cur || fresh.some((i) => !cur.ids.has(i.id)))) animRef.current = { ids: new Set(fresh.map((i) => i.id)), start: performance.now() };
       reveal(fresh);
     }
     schedule();

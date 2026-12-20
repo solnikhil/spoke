@@ -221,8 +221,8 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
   }
 }
 
-function endpointFor(destination: string): URL | null {
-  const raw = destination === 't3' ? process.env.SPOKE_T3_MCP_URL?.trim() : process.env.SPOKE_MCP_URL?.trim();
+function endpointFor(destination: string, localT3Url?: string): URL | null {
+  const raw = destination === 't3' ? (process.env.SPOKE_T3_MCP_URL ?? localT3Url)?.trim() : process.env.SPOKE_MCP_URL?.trim();
   if (!raw) return null;
   let url: URL;
   try {
@@ -644,8 +644,8 @@ async function openSession(session: Session): Promise<ConnectResponse | null> {
   }
 }
 
-async function handleConnect(destination: string, origin: string): Promise<ConnectResponse> {
-  const endpoint = endpointFor(destination);
+async function handleConnect(destination: string, origin: string, localT3Url?: string): Promise<ConnectResponse> {
+  const endpoint = endpointFor(destination, localT3Url);
   if (!endpoint) {
     return {
       status: 'unavailable',
@@ -742,10 +742,10 @@ async function handleCallback(res: ServerResponse, url: URL): Promise<void> {
   sendJson(res, 502, { status: 'unavailable', message: 'Authorization complete, but the destination does not expose the required tools.' });
 }
 
-function handleGet(res: ServerResponse, url: URL): void {
+function handleGet(res: ServerResponse, url: URL, localT3Url?: string): void {
   const destination = url.searchParams.get('destination') ?? '';
   if (!DESTINATIONS.has(destination)) throw new HttpError(400, 'invalid_request', 'destination is not a supported delivery option.');
-  const endpoint = endpointFor(destination);
+  const endpoint = endpointFor(destination, localT3Url);
   const body: { configured: boolean; endpoint?: string; project?: string } = { configured: endpoint !== null };
   if (endpoint) body.endpoint = endpoint.toString();
   const project = destination === 't3' ? process.env.SPOKE_T3_PROJECT_ID?.trim() : undefined;
@@ -753,7 +753,7 @@ function handleGet(res: ServerResponse, url: URL): void {
   sendJson(res, 200, body);
 }
 
-async function handlePost(req: IncomingMessage, res: ServerResponse, projectRoot: string): Promise<void> {
+async function handlePost(req: IncomingMessage, res: ServerResponse, projectRoot: string, localT3Url?: string): Promise<void> {
   const body = parseJson(await readBody(req, MAX_BODY_BYTES));
   if (!isRecord(body)) throw new HttpError(400, 'invalid_request', 'The request body must be a JSON object.');
   const destination = body.destination;
@@ -762,7 +762,7 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, projectRoot
   }
   if (body.action === 'connect') {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : `http://${req.headers.host}`;
-    sendJson(res, 200, await handleConnect(destination, origin));
+    sendJson(res, 200, await handleConnect(destination, origin, localT3Url));
     return;
   }
   if (body.action === 'send') {
@@ -777,7 +777,7 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, projectRoot
   throw new HttpError(400, 'invalid_request', 'action must be "connect" or "send".');
 }
 
-export function deliveryPlugin(): Plugin {
+export function deliveryPlugin(localT3Url?: string): Plugin {
   let projectRoot = process.cwd();
   const middleware: Middleware = (req, res, next) => {
     let requestUrl: URL;
@@ -810,13 +810,13 @@ export function deliveryPlugin(): Plugin {
         if (method === 'GET') {
           const guardError = guardRequest(req, host, false);
           if (guardError) throw new HttpError(403, 'forbidden', guardError);
-          handleGet(res, requestUrl);
+          handleGet(res, requestUrl, localT3Url);
           return;
         }
         if (method === 'POST') {
           const guardError = guardRequest(req, host, true);
           if (guardError) throw new HttpError(403, 'forbidden', guardError);
-          await handlePost(req, res, projectRoot);
+          await handlePost(req, res, projectRoot, localT3Url);
           return;
         }
         res.setHeader('Allow', 'GET, POST');

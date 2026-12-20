@@ -1,8 +1,18 @@
 # Spoke
 
-See [SUBMISSION.md](SUBMISSION.md) for the buildathon overview and results, and [DEMO.md](DEMO.md) for a 3-minute demo script.
+Spoke helps developers turn a spoken brainstorm into an editable board and a coding brief. Say “Remind people before renewal. Maybe by email?” Then say “Actually, use in-app instead of email.” Watch the existing idea change, select the relevant cards, and review the brief and image before publishing.
 
-Spoke turns a conversation into an editable whiteboard, a project notebook and a coding brief. Start with "Recurring payments. Remind before renewal. Maybe by email?" Then say "Actually, use in-app instead of email." Review and approve the exact brief and image before publishing.
+**[Run locally](#run-locally) · [Demo walkthrough](DEMO.md) · [Results and limitations](SUBMISSION.md) · [Benchmark evidence](benchmark-results/REPORT.md)**
+
+## Fireworks Ultra-fast Buildathon
+
+Nikhil Solanki built Spoke as a solo Indie entry during the December 14–20, 2026 build week. The registered Nexus option was **open-weight models only**.
+
+- **Work during the event.** The project includes a custom HTML Canvas renderer and layout engine, streaming speech drafts, spoken corrections, decision history, scoped briefs, an MCP handoff service, desktop packaging and evaluation tools. The goal is to let a developer change a decision once and carry that change into a brief without rewriting their transcript.
+- **Development assistance.** Claude Code with Fireworks Nexus Auto assisted with implementation, review and testing. Nexus agents worked on capture, layout, speech, delivery and regression tests. Gemini Neon reviewed the project and identified a benchmark example in the prompt. Codex assisted with the responsive layout, animations, handoff UI, T3 configuration, testing and documentation. These are development tools. The runtime provider is selected separately in Spoke.
+- **Prior work and dependencies.** Spoke started as a new project. Voice computer use and tldraw agent demos informed the interaction design. The canvas uses the browser Canvas API. The app uses React, TypeScript, Vite, Electron, the Model Context Protocol SDK, Lucide icons and Fontsource fonts. See [package.json](package.json), [the lockfile](package-lock.json) and [speech options](#speech-options) for dependencies and optional services.
+- **Nexus at runtime.** Choose Nexus Auto in Settings → Voice & AI to turn spoken thoughts into structured board edits and generate a brief. Try inserting a step into a flow, then inspect the revised links. For a key-free walkthrough choose local rules and type a thought. Local interpretation supports fewer commands.
+- **Limits.** Speech recognition and grouping can be wrong. Complex boards may need manual layout adjustments. The roughly 1.5-second median measures the server round trip only. The MCP round trip was exercised with a scripted client. Direct T3 authorization was reached, but a live agent launch was not verified. See [known limits](SUBMISSION.md#known-limits) for the test conditions and benchmark corrections.
 
 ## Capture styles
 
@@ -202,12 +212,12 @@ See [Windows desktop](desktop/README.md) for the self-contained installer and [o
 
 Direct send appears in the review panel for **T3 Code** and **Other** only; Cursor, Claude Code and Codex stay retrieval-only. It is configured per machine through the environment of the process running Spoke's local service, requires an explicit **Connect**, and then a separate confirmation for each send. Only the published, unrevoked snapshot whose destination matches is sent, and the server re-checks its fields and PNG checksum immediately before sending. A receipt in `direct/<id>.json` prevents re-sending a snapshot that was accepted or whose outcome is unknown (T3 retries reuse the same request ID instead). Results are `accepted`, `failed` or `unknown`; cancelling or losing the connection after dispatch can leave the outcome unknown, so check the destination before publishing a new snapshot. "Accepted" means the destination acknowledged the launch or handoff — not that an agent started or finished work.
 
-**No live delivery has been tested.** The request shapes below are covered only by automated tests against mock endpoints; no real upload or thread launch has been made against T3 Code or any other destination.
+**Live delivery is unverified.** A local connection check reached T3’s authorization step. The request shapes below are covered only by automated tests against mock endpoints; no real upload or thread launch has been made against T3 Code or any other destination.
 
 ### T3 Code
 
 1. In T3 Code, open **Settings → Sharing & access** and copy the MCP URL.
-2. Set `SPOKE_T3_MCP_URL` to that URL in the environment that runs Spoke's local service, then restart Spoke. Only `https://` URLs (or loopback `http://`) without embedded credentials are accepted.
+2. Set `SPOKE_T3_MCP_URL` to that URL in the environment that runs Spoke's local service or in the project's ignored .env.local file for Vite, then restart Spoke. You can retrieve the URL with 	3 mcp url. Only `https://` URLs (or loopback `http://`) without embedded credentials are accepted.
 3. Optionally set `SPOKE_T3_PROJECT_ID` to target a project. When it is unset, the thread launches in a scratch destination (`scratch: true`).
 4. Publish a snapshot with destination T3 Code, then click **Connect** in Direct send. The first connection uses OAuth (dynamic client registration and PKCE) with a callback on the same origin at `/__spoke/direct/callback` (for example `http://127.0.0.1:5184/__spoke/direct/callback`): Spoke shows an authorization URL, you approve it in the browser, then click **Recheck connection**. No credential is inherited from a coding session, and OAuth tokens live only in the local server's memory, so a restart means connecting again.
 5. Confirming send calls `t3_attachment_prepare_upload` with the PNG's name, type and size, POSTs the exact PNG bytes to the returned upload URL (`https` or loopback only; the bearer token is attached only when the upload is same-origin), re-validates the snapshot, then calls `t3_thread_launch` with the title, the brief as the message, `clientRequestId` equal to the snapshot ID, the attachment, `runtimeMode: "approval-required"`, `projectId` or `scratch: true`, and `interactionMode`:

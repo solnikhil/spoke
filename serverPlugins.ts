@@ -707,6 +707,6 @@ function spokeHandoffPlugin(): Plugin {
   };
 }
 
-export function serverPlugins() {
-  return [spokeHandoffPlugin(), speechPlugin(), fireworksPlugin(), deliveryPlugin(), studioPlugin(), vaultPlugin()];
+export function serverPlugins(localT3Url?: string) {
+  return [spokeHandoffPlugin(), speechPlugin(), fireworksPlugin(), deliveryPlugin(localT3Url), studioPlugin(), vaultPlugin()];
 }

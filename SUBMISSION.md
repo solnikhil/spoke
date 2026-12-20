@@ -1,14 +1,14 @@
 # Spoke: think out loud, hand off to an agent
 
-**Track:** Indie (solo) · **Reasoning engine:** Fireworks Nexus Auto (`deepseek-v4p1-flash-1214-ultrafast` on the benchmarked turns, except one routed turn noted below) · **Agent handoff:** MCP (any MCP client; verified with a scripted client)
+**Builder:** Nikhil Solanki · **Track:** Indie (solo) · **Registered Nexus option:** Open-weight models only · **Coding agent:** Claude Code via Nexus Auto ([development disclosures](README.md#fireworks-ultra-fast-buildathon)) · **Reasoning engine:** Fireworks Nexus Auto (`deepseek-v4p1-flash-1214-ultrafast` on the benchmarked turns, except one routed turn noted below) · **Agent handoff:** MCP (any MCP client; verified with a scripted client)
 
 ## What it is
 
-Spoke is a voice-first whiteboard for the messy stage of building something. You talk the way you think, with false starts, corrections and tangents, and Spoke keeps a clean board up to date. When you're ready, you say "send the hand back flow and the privacy stuff to Claude Code". Spoke scopes a brief to exactly those cards and shows it to you for approval, then publishes it over MCP. The agent reports progress back to the same board, and only you can mark work verified.
+Spoke is a voice-first whiteboard for the messy stage of building something. You talk the way you think, with false starts, corrections and tangents, and Spoke keeps a clean board up to date. When you're ready, you say "send the hand back flow and the privacy stuff to Claude Code". Spoke scopes a brief to exactly those cards and shows it to you for approval, then publishes it over MCP. An MCP client can report progress back to the board. You review those claims in Spoke before marking them verified.
 
 ## Why it needs to be fast
 
-A voice whiteboard only works if the board keeps pace with your speech. If a correction like "actually, sixty days, not thirty" takes several seconds to show up, you stop trusting the board and start repeating yourself. Every spoken turn makes one Nexus Auto call that returns semantic edits: add, edit, supersede, reject, connect, group, question or decision. Across the saved Found and Shed runs, the median call took about 1.5 s and the p95 about 1.9–2.2 s (latest Found run 04: median 1,580 ms, p95 2,014 ms; latest Shed run 07: median 1,467 ms, p95 1,877 ms). **These figures are the server's Studio round trip only.** They exclude speech finalisation and drawing on the canvas. End-to-end speech-to-paint latency has not been measured.
+A voice whiteboard only works if the board keeps pace with your speech. If a correction like "actually, sixty days, not thirty" takes several seconds to show up, you stop trusting the board and start repeating yourself. In Nexus mode, a standard capture turn makes a Nexus Auto call that returns semantic edits: add, edit, supersede, reject, connect, group, question or decision. Across the saved Found and Shed runs, the median call took about 1.5 s and the p95 about 1.9–2.2 s (latest Found run 04: median 1,580 ms, p95 2,014 ms; latest Shed run 07: median 1,467 ms, p95 1,877 ms). **These figures are the server's Studio round trip only.** They exclude speech finalisation and drawing on the canvas. End-to-end speech-to-paint latency has not been measured.
 
 ## What Nexus does each turn
 
@@ -37,7 +37,7 @@ All of these are in [benchmark-results/REPORT.md](benchmark-results/REPORT.md), 
 
 Model note: "Nexus Auto" is a router, not a single model. Every benchmark turn reported `deepseek-v4p1-flash-1214-ultrafast` except gallery run 01 turn 11, which reported `glm-5p3`. The scorer now requires every turn of a run to report the expected model, so a mixed-model trace is reported as incomplete rather than scored as a pure Nexus run.
 
-Offline: **525 deterministic scenarios pass** (`npm run evaluate`). They are not 525 independent behaviours: they come from 50 distinct behaviour templates, of which 35 are repeated across 10 project vocabularies (messy 10 + corrections 10 + visual 10 + long-session 5, ×10 = 350 cases), plus 5 memory query modes × 20 concepts (100), 5 ambiguous-reference selection shapes × 10 commands (50) and 5 handoff modes × 5 destinations (25). Unit tests: 606/606 pass (`npm test`). Browser tests: 60/60 pass (`npm run test:ui`, Playwright).
+Offline: **525 deterministic scenarios pass** (`npm run evaluate`). They are not 525 independent behaviours: they come from 50 distinct behaviour templates, of which 35 are repeated across 10 project vocabularies (messy 10 + corrections 10 + visual 10 + long-session 5, ×10 = 350 cases), plus 5 memory query modes × 20 concepts (100), 5 ambiguous-reference selection shapes × 10 commands (50) and 5 handoff modes × 5 destinations (25). Unit tests: 606/606 pass (`npm test`). Browser tests cover voice capture, scope changes, authorization and offline review (`npm run test:ui`, Playwright).
 
 We also ran the handoff round trip in the real app: spoken scoped handoff, Nexus brief, approve and publish, an MCP client reading the brief and PNG, agent progress with evidence, then human verify and flag. That run used a **scripted MCP client**, not a live agent session. Spoke's handoff is a standard stdio MCP server, so any MCP client can read it; it has not yet been tried with a live agent.
 
@@ -52,7 +52,7 @@ We also ran the handoff round trip in the real app: spoken scoped handoff, Nexus
 
 - Grounding is word-based, so the speech recognizer's mishearings can still slip through. The live caption flags words it revised.
 - Model variance remains on some turns. In the Shed replay, one step was dropped in 3 of 6 early runs and restored on the next turn.
-- Two benchmark sessions ran with prompt wording derived from benchmark material (the privacy-grouping example for Found runs 02–04; Shed homophone hints for the final Shed run). Only Found run 01 is a truly unseen result. Both benchmarks are being rerun with the cleaned prompt.
+- Two benchmark sessions ran with prompt wording derived from benchmark material (the privacy-grouping example for Found runs 02–04; Shed homophone hints for the final Shed run). Only Found run 01 is a truly unseen result. The examples have been removed. No cleaned-prompt rerun is included. Future replays of these sessions count as regression tests.
 - The 34/34 stress result and the 13/13 Shed result are regression passes on development scenarios, not estimates of accuracy on unseen speech.
 - End-to-end speech-to-paint latency isn't measured yet. Only the server's Studio round-trip time is.
 - The Windows release bundle needs Node 24 installed separately.

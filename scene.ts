@@ -184,8 +184,8 @@ function groupHeadings(c: CanvasRenderingContext2D, board: Board, px: number, ba
   c.restore()
 }
 
-export function paint(c: CanvasRenderingContext2D, board: Board, fading?: Set<string>, editingId?: string, context?: Board): void {
-  paintBoard(c, board, false, false, context, fading, editingId)
+export function paint(c: CanvasRenderingContext2D, board: Board, fading?: Set<string>, editingId?: string, context?: Board, beginMotion?: (item: Item) => boolean): void {
+  paintBoard(c, board, false, false, context, fading, editingId, beginMotion)
 }
 
 export function paintGhost(c: CanvasRenderingContext2D, board: Board, context?: Board): void {
@@ -205,7 +205,7 @@ function routesFor(board: Board) {
   return routes
 }
 
-function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, ghost: boolean, resolve?: Board, fading?: Set<string>, editingId?: string): void {
+function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, ghost: boolean, resolve?: Board, fading?: Set<string>, editingId?: string, beginMotion?: (item: Item) => boolean): void {
   const view = viewRect(c, VIEW_BUFFER)
   const m = c.getTransform()
   const px = Math.abs(Math.hypot(m.a, m.b)) || 1
@@ -306,6 +306,7 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
   c.restore()
   for (const n of board.items) {
     if (view && !overlaps(view, n.x, n.y, n.x + n.w, n.y + n.h)) continue
+    const transformed = n.id !== editingId && beginMotion?.(n)
     if (n.id === editingId) drawItem(c, n, false, true)
     else if (fading?.has(n.id)) {
       c.save()
@@ -315,6 +316,7 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
       c.restore()
     } else if (lod && !n.presentation && !n.emphasis && !['image', 'ink', 'arrow', 'text', 'ellipse', 'decision', 'note', 'card'].includes(n.kind)) drawLodItem(c, n, px)
     else drawItem(c, n, ghost)
+    if (transformed) c.restore()
   }
 }
 

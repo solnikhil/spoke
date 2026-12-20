@@ -4476,7 +4476,7 @@ function App({ initial }: { initial: AppState }) {
       </div>
 
       {handoffOpen && handoffDestination === 't3' ? (
-        <Modal title="Start a T3 Code agent" icon={<Sparkles size={18}/>} wide onClose={() => { if (!launchBusy) setHandoffOpen(false); }}>
+        <Modal title="Start a T3 Code agent" icon={<MoveUpRight size={18}/>} wide onClose={() => { if (!launchBusy) setHandoffOpen(false); }}>
           <Suspense fallback="Loading...">
             <T3Launch boardId={activeId} board={board} title={doc.title} selected={selected} engine={prefs.engine} busy={launchBusy} setBusy={setLaunchBusy} />
           </Suspense>

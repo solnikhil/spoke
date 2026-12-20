@@ -879,3 +879,26 @@ test('keyboard shortcuts undo and redo a typed thought', async ({ page }) => {
   await expect(undoButton(page)).toBeEnabled();
   await expect(redoButton(page)).toBeDisabled();
 });
+
+test('Activity keeps a moved toolbar clear of the transcript across resizes', async ({ page }) => {
+  await prepareLocalPage(page);
+  await page.addInitScript(() => localStorage.setItem('spoke.toolbar.v1', '{"x":492,"y":72}'));
+  await page.setViewportSize({ width: 1096, height: 818 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Activity: transcript/i }).click();
+  const panel = page.locator('.side-panel');
+  const dock = page.locator('.drawing-dock');
+  await expect(panel).toBeVisible();
+  await panel.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => {}));
+  for (const width of [1096, 900, 899, 820, 740, 621, 620, 390, 1440]) {
+    await page.setViewportSize({ width, height: 818 });
+    await expect.poll(async () => {
+      const p = (await panel.boundingBox())!;
+      const d = (await dock.boundingBox())!;
+      return width >= 900 ? p.x - d.x - d.width : d.y - p.y - p.height;
+    }, { message: 'Toolbar clearance at ' + width }).toBeGreaterThanOrEqual(4);
+  }
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect.poll(async () => (await dock.boundingBox())?.x).toBe(492);
+});

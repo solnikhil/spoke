@@ -52,13 +52,13 @@ Point out the named group label. Open **Activity > Outline** to show the group a
 Point out:
 - The review opens already scoped to those cards, with Claude Code selected. (The recognizer often hears "cloud code"; Spoke maps that to Claude Code.)
 - Nexus writes the brief, and the PNG matches the scope exactly.
-- Nothing leaves the machine until you tick **Approve** and click **Publish snapshot**.
+- Cloud composition shares scoped content with the chosen model. **Approve** and **Publish snapshot** make the local handoff available to connected MCP clients.
 
 If an agent is connected (for example Claude Code with Spoke's MCP server registered), switch to it and ask it to list Spoke handoffs and plan the top one. Switch back, click **Agent progress**, and show its report labeled "claims, not verification". Then click **Mark verified** on one card.
 
 ## 2:50 – 3:00 · Close
 
-Say: "Talk, correct yourself, organize, hand off. The agent's work comes back to the same board, and only you can mark it verified."
+Explain the build in your own voice. “I used Claude Code with Nexus Auto to build and test spoken corrections. My favorite feature about Fireworks Nexus is its speed. When I added the ID check, I could see the flow change while I was still thinking through the next step.”
 
 ## If something goes wrong on camera
 

@@ -147,14 +147,38 @@
 .starter-row button:hover { background: #f6f7f9; }
 .starter-row button:hover svg { transform: rotate(-4deg) translateY(-4px); }
 .app:has(.stage textarea) .starters { display: none; }
-.launch { display: grid; gap: 14px; overflow-wrap: anywhere; }
-.launch img { max-height: 190px; max-width: 100%; justify-self: center; }
-.launch textarea { width: 100%; height: 180px; resize: vertical; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px; }
-.launch a { color: var(--ultra); }
-.launch-scope { color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
-.launch img { border: 1px solid var(--line); border-radius: var(--control-radius); }
-.launch textarea { font: inherit; font-size: 14px; line-height: 1.55; color: var(--ink); }
-.launch textarea:focus { outline: 2px solid var(--ultra); }
+.modal.is-wide:has(.launch) { width: min(960px, 100%); }
+.modal:has(.launch) .modal-icon { background: transparent; color: var(--ink); width: auto; }
+.launch { display: grid; gap: 20px; overflow-wrap: anywhere; font-size: 14px; }
+.launch-meta, .launch-footer, .launch-label, .launch-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.launch-meta span, .launch-scope, .launch-footer p { color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+.launch-review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; }
+.launch-label { font-weight: 600; margin-bottom: 8px; min-height: 30px; }
+.launch-label button, .launch a {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--ultra); font: inherit;
+  font-size: 13px; font-weight: 550; padding: 5px 0; text-decoration: none;
+}
+.launch-label button:hover, .launch a:hover { text-decoration: underline; }
+.launch-preview, .launch textarea {
+  width: 100%; height: clamp(220px, 44dvh, 440px); border: 1px solid var(--line); border-radius: 10px;
+}
+.launch-preview { display: grid; place-items: center; padding: 14px; background: #f6f7f9; }
+.launch-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.launch textarea { display: block; resize: vertical; padding: 15px; font: inherit; line-height: 1.6; color: var(--ink); }
+.launch textarea:focus { outline: 2px solid var(--ultra); outline-offset: 1px; }
+.launch-footer { padding-top: 16px; border-top: 1px solid var(--line); gap: 16px; }
+.launch-footer > div:first-child { flex: 1 1 260px; }
+.launch-footer p { margin: 4px 0 0; }
+.launch-actions { justify-content: flex-end; }
+.launch-actions .btn { white-space: normal; }
+@media (max-width: 700px) {
+  .launch-review { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .launch-preview { height: 156px; }
+  .launch textarea { height: 220px; font-size: 16px; }
+  .launch-actions { width: 100%; }
+}
 .app:not(.is-empty) .starters { padding: 16px; background: #fff; box-shadow: var(--shadow-pop); border-radius: 18px; }
 .app.is-empty .starters { background: transparent; }
 .app .board-switch-wrap { min-width: 0; }
@@ -411,16 +435,29 @@
 .arrange-control select { position: absolute; inset: 0; width: 100%; cursor: pointer; opacity: 0; }
 .arrange-control:focus-within { outline: 2px solid var(--ultra); }
 @media (max-width: 540px) { .app .find-workspace { display: none; } }
-@media (min-width: 621px) and (max-width: 1450px) {
+/* The draggable toolbar clamps to the stage. Reserve the panel and its gutters. */
+@media (min-width: 900px) {
+  .app.transcript-open { --rail: clamp(320px, 38vw, 418px); }
+  .app.transcript-open .side-panel { width: calc(var(--rail) - 20px); }
+}
+@media (max-width: 899px) {
+  .app.transcript-open .drawing-dock {
+    inset: auto auto var(--bottom) 50% !important;
+    transform: translateX(-50%) !important;
+  }
+  .app.transcript-open .dock-grip,
+  .app.transcript-open .starters { display: none; }
+}
+@media (min-width: 621px) and (max-width: 899px) {
   .app.transcript-open .side-panel { bottom: calc(92px + env(safe-area-inset-bottom)); }
-  .app.transcript-open .drawing-dock:not([style*="left"]) .composer-wrap.popped {
+  .app.transcript-open .drawing-dock .composer-wrap.popped {
     right: max(0px, calc(420px + 50% - 50vw));
     width: min(468px, calc(100vw - 436px));
   }
 }
 @media (min-width: 621px) and (max-width: 739px) {
   .app.transcript-open .side-panel { width: 300px; }
-  .app.transcript-open .drawing-dock:not([style*="left"]) .composer-wrap.popped {
+  .app.transcript-open .drawing-dock .composer-wrap.popped {
     right: max(0px, calc(322px + 50% - 50vw));
     width: calc(100vw - 338px);
   }
@@ -433,4 +470,29 @@
   .record-wave { gap: 1px; margin: 0; }
   .record-wave i:nth-child(-n+24) { display: none; }
   .record-source { max-width: 45%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+
+@keyframes spoke-word-in {
+  from { opacity: .32; transform: translateY(4px); color: var(--ultra); }
+}
+@keyframes spoke-listen-in {
+  from { opacity: 0; transform: translateY(5px) scale(.985); }
+}
+@keyframes spoke-mic-ring {
+  from { box-shadow: 0 0 0 0 #cd334740; }
+  to { box-shadow: 0 0 0 8px #cd334700; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app:not(.no-motion) .recording .caption-word {
+    display: inline-block;
+    max-width: 100%;
+    animation: spoke-word-in 210ms cubic-bezier(.2,.75,.25,1);
+  }
+  .app:not(.no-motion) .popped > .recording.listen-bubble,
+  .app:not(.no-motion) .mic-btn[aria-pressed=true] svg {
+    animation: spoke-listen-in 240ms cubic-bezier(.2,.8,.25,1);
+  }
+  .app:not(.no-motion) .voice-tools .mic-btn[aria-pressed=true] {
+    animation: spoke-mic-ring 1.6s ease-out infinite;
+  }
 }
