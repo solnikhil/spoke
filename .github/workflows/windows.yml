@@ -72,19 +72,19 @@ jobs:
       - name: Check reports and diagnostics for private data
         if: always()
         run: node ci/privacy.mjs reports "desktop/dist/smoke-*/diagnostics"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: measurements-windows-${{ github.sha }}
           path: reports/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: desktop-smoke-diagnostics-${{ github.sha }}
           path: desktop/dist/smoke-*/diagnostics/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: Spoke-v${{ steps.version.outputs.version }}-windows-x64-update-metadata
           path: |
@@ -92,7 +92,7 @@ jobs:
             desktop/dist/build/Spoke Setup *.exe.blockmap
           if-no-files-found: ignore
           compression-level: 0
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: Spoke-v${{ steps.version.outputs.version }}-windows-x64
           path: |
