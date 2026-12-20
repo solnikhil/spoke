@@ -239,7 +239,8 @@ function main(argv) {
   const reportIndex = argv.indexOf('--report');
   const report = reportIndex >= 0 ? resolve(argv[reportIndex + 1]) : null;
   const verifySigner = !argv.includes('--no-signature');
-  const { settings } = checkConfig(rootDir, process.env);
+  // Before a build, desktop/dist does not exist yet; checkBuilt verifies the built outputs with --built.
+  const { settings } = checkConfig(rootDir, process.env, { requireBuiltSources: built });
   const summary = built ? checkBuilt({ rootDir, verifySignature: verifySigner }) : null;
   console.log(formatSummary({ settings, built: summary }));
   if (report) writeFileSync(report, `${JSON.stringify({ signed: settings.signed, updates: settings.signed ? 'configured' : 'disabled', ...summary }, null, 2)}\n`);
