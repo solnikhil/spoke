@@ -1,5 +1,5 @@
 import type { Benchmark } from './benchmarkTypes.ts';
-import { accepted, complete, handoff, live, revised, tentative, unchanged } from './benchmarkStress.ts';
+import { accepted, complete, handoff, live, NEXUS_MODEL, revised, tentative, unchanged } from './benchmarkStress.ts';
 
 const beacon = /beacon/i;
 const selfie = /selfie/i;
@@ -62,12 +62,12 @@ const gallery: Benchmark = {
     'What is the current idle timeout?',
     'Remind me why we chose physical buttons.',
   ],
-  assess(r): Record<string, boolean> {
-    if (!complete(r, this.turns.length)) return { completed: false };
+  assess(r, model = NEXUS_MODEL): Record<string, boolean> {
+    if (!complete(r, this.turns.length, model)) return { completed: false };
     const card = accepted(r[3], title, artist, year);
     const timer = accepted(r[2], reset, /\b90\b/);
     const answer = (i: number, term: RegExp) =>
-      unchanged(r[i-1], r[i]) && term.test(r[i].insight.answer ?? '');
+      unchanged(r[i-1], r[i], { answer: false }) && term.test(r[i].insight.answer ?? '');
     const absent = (from: number, term: RegExp) =>
       r.slice(from-1).every(result => !live(result).some(item => term.test(item.text)));
     const privacy = /(?:never|no\b|not\b|avoid|prohibit|without).{0,55}e-?mail/i;
@@ -86,7 +86,7 @@ const gallery: Benchmark = {
       earlyRecall: answer(19, /glove/i),
       export: r.slice(24).every(result => revised(accepted(r[23], /csv/i), result, /json/i)) && absent(25, /csv/i),
       slackUnapproved: r.slice(25).every(result => tentative(result, /slack/i)),
-      anecdote: unchanged(r[25], r[26]) && absent(27, /Lisbon|lost my keys/i),
+      anecdote: unchanged(r[25], r[26], { considerations: false }) && absent(27, /Lisbon|lost my keys/i),
       cardRevision: r.slice(29).every(result => revised(card, result, title, artist, room)) && absent(30, /\byear\b/i),
       lateRecall: answer(39, /glove/i),
       leaderboardDropped: absent(45, /leaderboard/i),

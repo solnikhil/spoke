@@ -9,7 +9,7 @@ import gallery from './benchmarkGallery.ts';
 import shed from './benchmarkShed.ts';
 import found from './benchmarkFound.ts';
 import { evaluate, requestNexus } from './benchmarkRunner.ts';
-import { localCapture, stress } from './benchmarkStress.ts';
+import { localCapture, NEXUS_MODEL, stress } from './benchmarkStress.ts';
 import { inferIntent } from './thinkingModes.ts';
 
 const conversational = [...stress, gallery, shed, found];
@@ -42,7 +42,7 @@ for (const scenario of selected) {
       }
       if (local) return localCapture(request);
       return requestNexus(request, preview);
-    });
+    }, local ? 'local' : NEXUS_MODEL);
     const latency = latencyStats(report.timings);
     const firstPreview = latencyStats(report.firstPreviewMs.filter(value => value !== null));
     const noPreview = report.timings.length - firstPreview.count;

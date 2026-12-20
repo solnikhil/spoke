@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canPreviewSpeech, speechDraft, speechSpellings } from './speechDraft.ts'
+import { canPreviewSpeech, revisedWords, speechDraft, speechSpellings } from './speechDraft.ts'
 import type { Board } from './model.ts'
 
 const empty: Board = { items: [], edges: [] }
@@ -63,4 +63,11 @@ test('preserves diagram semantics and avoids speculative edits or filler', () =>
   for (const text of ['um', 'then add a', 'rename login to signup', 'add login then delete signup', 'x'.repeat(481)]) {
     assert.equal(preview(text), null, text)
   }
+})
+
+test('the previous last word is checked once a new word settles it', () => {
+  assert.deepEqual([...revisedWords('add dark mood', 'add dark mode now', new Set())], [2])
+  assert.deepEqual([...revisedWords('add dark mood', 'add dark mode now', new Set([0]))].sort(), [0, 2])
+  assert.equal(revisedWords('add dark mood', 'add dark mode', new Set()).size, 0)
+  assert.deepEqual([...revisedWords('add dark mood', 'add dark mode', new Set([2]))], [2])
 })

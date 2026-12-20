@@ -238,6 +238,9 @@ async function recoverRenderer(details) {
   if (smoke || quitting || !win || win.isDestroyed()) return;
   if (details.reason === 'clean-exit') return;
   const target = win;
+  const now = Date.now();
+  // Count only crashes recorded before this one, so the first crash offers a plain reopen.
+  const recent = diagnostics.recentEvents(diagnosticsDir(), 'renderer-crash', now);
   report('renderer-crash', {
     reason: details.reason,
     exitCode: Number.isInteger(details.exitCode) ? details.exitCode : null,
@@ -246,8 +249,7 @@ async function recoverRenderer(details) {
   if (recoveringRenderer) return;
   recoveringRenderer = true;
   try {
-    const now = Date.now();
-    const plan = diagnostics.planRecovery(diagnostics.recentEvents(diagnosticsDir(), 'renderer-crash', now), { now });
+    const plan = diagnostics.planRecovery(recent, { now });
     const summary = `Renderer: ${details.reason} (${details.exitCode}).`;
     if (plan.action === 'reload') {
       const { response } = await dialog.showMessageBox(win, {

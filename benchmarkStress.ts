@@ -19,10 +19,19 @@ export const live = (result: StudioResult) => workingBoard(result.board).items;
 export const accepted = (result: StudioResult, ...terms: RegExp[]) =>
   live(result).filter(item => item.status === 'accepted' && matches(item.text, terms));
 
-export function complete(results: StudioResult[], expected: number) {
-  return results.length === expected && results.every(result => result?.model?.trim() &&
-    Array.isArray(result.board?.items) && Array.isArray(result.board.edges) && Array.isArray(result.insight?.decisions) &&
-    Array.isArray(result.insight.considerations));
+// The model these live benchmarks are meant to measure. "Nexus Auto" can route a turn to another model,
+// so a result is only a complete Nexus run when every turn reports this model.
+export const NEXUS_MODEL = 'deepseek-v4p1-flash-1214-ultrafast';
+
+export function modelMismatches(results: StudioResult[], model = NEXUS_MODEL) {
+  return results.flatMap((result, index) => result?.model === model ? [] :
+    [{ turn: index + 1, model: result?.model ?? null }]);
+}
+
+export function complete(results: StudioResult[], expected: number, model = NEXUS_MODEL) {
+  return Array.isArray(results) && results.length === expected && modelMismatches(results, model).length === 0 &&
+    results.every(result => Array.isArray(result.board?.items) && Array.isArray(result.board.edges) &&
+      Array.isArray(result.insight?.decisions) && Array.isArray(result.insight.considerations));
 }
 
 export function tentative(result: StudioResult, term: RegExp) {
@@ -31,8 +40,16 @@ export function tentative(result: StudioResult, term: RegExp) {
     !result.insight.decisions.some(line => term.test(line));
 }
 
-export function unchanged(before: StudioResult, after: StudioResult) {
-  const state = ({ board, insight }: StudioResult) => JSON.stringify([board.items, board.edges, insight.decisions]);
+// Negative checks use this to prove a turn changed nothing. Insight prose counts too, so a turn that only
+// rewrites the summary, questions or considerations (or adds an answer) is not "unchanged".
+// Recall checks pass { answer: false } because the recall turn is expected to add an answer.
+// Checks that expect a consideration to be recorded pass { considerations: false }.
+export function unchanged(before: StudioResult, after: StudioResult, options: { answer?: boolean; considerations?: boolean } = {}) {
+  const { answer = true, considerations = true } = options;
+  const state = ({ board, insight }: StudioResult) => JSON.stringify([
+    board.items, board.edges, insight.decisions, insight.summary ?? null, insight.questions ?? [],
+    considerations ? insight.considerations ?? [] : null, answer ? insight.answer ?? null : null,
+  ]);
   return state(before) === state(after);
 }
 
@@ -69,8 +86,8 @@ const kiln: Benchmark = {
     'Wait, on that label swap weight for shelf number. Keep the rest.',
     'What about badges? Nah, skip badges for now. Never start the kiln automatically.',
   ],
-  assess(r): Record<string, boolean> {
-    if (!complete(r, this.turns.length)) return { completed: false };
+  assess(r, model = NEXUS_MODEL): Record<string, boolean> {
+    if (!complete(r, this.turns.length, model)) return { completed: false };
     const fields = accepted(r[2], owner, glaze, weight);
     const safety = /(?:never|no\b|not\b|don.t|disable|prohibit|prevent|avoid).{0,55}(?:auto|start)|(?:auto.{0,20}start).{0,32}(?:disabled|forbidden|prohibited)/i;
     return {
@@ -79,7 +96,7 @@ const kiln: Benchmark = {
       '3.oneLabel': fields.length === 1 && live(r[2]).filter(item => glaze.test(item.text) || weight.test(item.text)).length === 1,
       '4.photoTentative': tentative(r[3], photo),
       '5.hesitationIgnored': unchanged(r[3], r[4]),
-      '6.evidenceOnly': unchanged(r[4], r[5]) && r[5].insight.considerations.some(line => anecdote.test(line)),
+      '6.evidenceOnly': unchanged(r[4], r[5], { considerations: false }) && r[5].insight.considerations.some(line => anecdote.test(line)),
       '7.labelRevised': revised(fields, r[6], owner, glaze, shelf) && !live(r[6]).some(item => weight.test(item.text)),
       '8.explicitConstraint': accepted(r[7], safety, firing).length > 0 && !live(r[7]).some(item => /badge/i.test(item.text)),
       '8.photoStillTentative': r.slice(3).every(result => tentative(result, photo)),
@@ -116,8 +133,8 @@ const wardrobe: Benchmark = {
     'Go back to the loan details from earlier and replace rack with locker. Keep the other fields.',
     'Why did we originally decide on offline checkout?',
   ],
-  assess(r): Record<string, boolean> {
-    if (!complete(r, this.turns.length)) return { completed: false };
+  assess(r, model = NEXUS_MODEL): Record<string, boolean> {
+    if (!complete(r, this.turns.length, model)) return { completed: false };
     const locker = /locker/i;
     const details = accepted(r[1], actor, garment, rack);
     const period = accepted(r[2], original);
@@ -134,7 +151,7 @@ const wardrobe: Benchmark = {
       '9.onlyBarcode': accepted(r[8], barcode).length === 1 && tentative(r[8], voice),
       '10.secondCorrection': revised(period, r[9], final) && !accepted(r[9], original).length && !accepted(r[9], intermediate).length,
       '11.earlyReference': revised(details, r[10], actor, garment, locker) && !accepted(r[10], rack).length,
-      '12.recall': unchanged(r[10], r[11]) && /basement/i.test(answer) && /signal|reception|connectivity|coverage|network/i.test(answer),
+      '12.recall': unchanged(r[10], r[11], { answer: false }) && /basement/i.test(answer) && /signal|reception|connectivity|coverage|network/i.test(answer),
       '12.preservation': r.every(result => accepted(result, offline).length > 0) &&
         r.slice(4).every(result => accepted(result, repair).length > 0) && r.slice(5).every(result => tentative(result, voice)),
       '12.handoff': handoff(r[11], [offline, actor, garment, locker, repair, barcode, final],
@@ -154,8 +171,8 @@ const birdsong: Benchmark = {
     'Draw the system architecture: Recorder -> Indexer -> Search API.',
     'Actually, reject the GPS idea. Approve the three components and two connections exactly as drawn.',
   ],
-  assess(r): Record<string, boolean> {
-    if (!complete(r, this.turns.length)) return { completed: false };
+  assess(r, model = NEXUS_MODEL): Record<string, boolean> {
+    if (!complete(r, this.turns.length, model)) return { completed: false };
     const chain = (result: StudioResult) => {
       const board = workingBoard(result.board);
       const ids = [/recorder/i, /indexer/i, /search api/i].map(term => board.items.filter(item => term.test(item.text)));

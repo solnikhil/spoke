@@ -145,6 +145,21 @@ test('recovery policy escalates and resets after the window', () => {
   assert.deepEqual(diagnostics.planRecovery([now - 30000], { now, windowMs: 10000 }), { action: 'reload', crashes: 1, repeated: false });
 });
 
+test('renderer crash ladder escalates reload, reset, stop when the current crash is recorded after planning', t => {
+  const dir = tempDir(t);
+  const base = Date.parse('2026-12-18T10:00:00.000Z');
+  const actions = [];
+  for (let crash = 0; crash < 4; crash += 1) {
+    const now = new Date(base + crash * 1000);
+    // Same order as desktop/main.cjs: read prior crashes, record this one, then plan.
+    const recent = diagnostics.recentEvents(dir, 'renderer-crash', now.getTime());
+    diagnostics.recordEvent(dir, 'renderer-crash', { reason: 'crashed', exitCode: 5, stage: 'running' }, CONTEXT, now);
+    actions.push(diagnostics.planRecovery(recent, { now: now.getTime() }).action);
+  }
+  assert.deepEqual(actions, ['reload', 'reset', 'stop', 'stop']);
+  assert.equal(diagnostics.recentEvents(dir, 'renderer-crash', base + 4000).length, 4);
+});
+
 test('describe formats only known diagnostic fields', () => {
   const record = diagnostics.createRecord('service-start-failed', { reason: 'restart-failed', code: 'PORT_IN_USE', stage: 'running', exitCode: 2 }, CONTEXT);
   const text = diagnostics.describe(record);

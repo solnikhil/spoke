@@ -71,7 +71,7 @@ jobs:
       - run: npm run desktop:smoke
       - name: Check reports and diagnostics for private data
         if: always()
-        run: node ci/privacy.mjs reports
+        run: node ci/privacy.mjs reports "desktop/dist/smoke-*/diagnostics"
       - uses: actions/upload-artifact@v6
         if: always()
         with:

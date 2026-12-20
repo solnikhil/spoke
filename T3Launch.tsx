@@ -38,6 +38,7 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
   const [auth, setAuth] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [publishedId, setPublishedId] = useState('');
+  const [outcome, setOutcome] = useState<'idle' | 'sending' | 'accepted' | 'failed' | 'unknown'>('idle');
   const sent = useRef(false);
   const branch = selected.some(id => board.items.some(item => item.id === id));
   useEffect(() => {
@@ -71,6 +72,26 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
     return () => controller.abort();
   }, [snapshot, board, title, selected, branch, engine]);
 
+  async function deliver(id: string) {
+    setOutcome('sending');
+    setMessage('Starting the planning thread...');
+    try {
+      const result = await direct('send', id);
+      const status = result?.status;
+      if (status === 'accepted') {
+        setOutcome('accepted');
+        setMessage(result.message || 'Check T3 Code for the thread status.');
+        setReceipt(typeof result.link === 'string' ? safeReceiptUrl(result.link) : null);
+        return;
+      }
+      setOutcome(status === 'failed' ? 'failed' : 'unknown');
+      setMessage(result?.message || 'Check T3 Code for the thread status.');
+    } catch {
+      setOutcome('unknown');
+      setMessage('Launch unconfirmed. Check T3 Code before retrying.');
+    }
+  }
+
   async function launch() {
     if (busy || sent.current || !prompt?.trim()) return;
     setBusy(true);
@@ -89,18 +110,40 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
         edgeIds: snapshot.edges.map(edge => edge.id), image: { base64: image.split(',')[1] },
       });
       sent.current = true;
-      await rememberScope(boardId, published.id, snapshot);
       setPublishedId(published.id);
-      setMessage('Starting the planning thread...');
-      const result = await direct('send', published.id);
-      setMessage(result.message || 'Check T3 Code for the thread status.');
-      if (result.status === 'accepted') setReceipt(safeReceiptUrl(result.link));
+      await rememberScope(boardId, published.id, snapshot).catch(() => undefined);
+      await deliver(published.id);
     } catch {
       setMessage(sent.current ? 'Launch unconfirmed. Check T3 Code before retrying.' : 'Could not connect or publish. No launch was requested.');
+      if (sent.current) setOutcome(previous => (previous === 'accepted' ? previous : 'unknown'));
     } finally {
       setBusy(false);
     }
   }
+
+  // Retry reuses the published snapshot; clientRequestId makes the launch idempotent.
+  async function retry() {
+    if (busy || !publishedId) return;
+    setBusy(true);
+    setAuth(null);
+    try {
+      setMessage('Reconnecting to T3 Code...');
+      const connection = await direct('connect');
+      if (connection.status !== 'ready') {
+        if (connection.status === 'authorize') setAuth(safeExternalUrl(connection.url));
+        setOutcome(previous => (previous === 'accepted' ? previous : 'failed'));
+        setMessage(connection.message || 'T3 Code is not ready.');
+        return;
+      }
+      await deliver(publishedId);
+    } catch {
+      setOutcome(previous => (previous === 'accepted' ? previous : 'unknown'));
+      setMessage('Launch unconfirmed. Check T3 Code before retrying.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const retryable = sent.current && publishedId !== '' && (outcome === 'failed' || outcome === 'unknown');
   return <div className="launch">
     {target && <strong>{target}</strong>}
     {target && <div className="launch-scope">{branch ? 'Selected branch' : 'Board'} · {snapshot.items.length} included · Planning only</div>}
@@ -111,5 +154,6 @@ export default function T3Launch({ boardId, title, board, selected, engine, busy
     {auth && <a href={auth} target="_blank" rel="noreferrer">Authorize T3 Code</a>}
     {receipt && <a href={receipt} target="_blank" rel="noreferrer">Open thread</a>}
     {image && !sent.current && <button className="btn btn-primary" disabled={!prompt?.trim() || busy} onClick={launch}>Publish and start agent</button>}
+    {image && retryable && <button className="btn btn-primary" disabled={busy} onClick={retry}>Retry launch</button>}
   </div>;
 }

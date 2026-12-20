@@ -34,7 +34,7 @@ npm run build
 npx vite preview
 ```
 
-The dev and preview servers are bound to loopback (`127.0.0.1`) in `vite.config.ts`. Keep the host on loopback: do not pass `--host`, and do not expose the port to your network. Every local endpoint (handoffs, providers/interpretation, speech WebSocket, direct send) accepts only loopback `Host` headers and same-origin requests, and changes require an `X-Spoke-Handoff: 1` header.
+The dev and preview servers are bound to loopback (`127.0.0.1`) in `vite.config.ts`. Keep the host on loopback: do not pass `--host`, and do not expose the port to your network. Every local endpoint (handoffs, providers/interpretation, speech WebSocket, direct send) accepts only loopback `Host` headers and same-origin requests, and changes require an `X-Spoke-Handoff: 1` header. Human-only actions (publish, verify and revoke) additionally require a per-process session cookie that the server issues only to the browser when the app shell loads.
 
 Run `npm run release` with Node 24 to build a local distribution and checksum in `release/`. See [START.md](START.md) for installation. The bundle includes the production renderer, local HTTP/WebSocket server, native Windows provider support and the stdio handoff server. The package does not contain the Node runtime.
 
@@ -82,7 +82,7 @@ Nexus uses [selective brainstorming guidance](brainstormGuidance.ts) based on th
 
 ## AI and credentials
 
-Open **Settings > Voice & AI** or click the engine beside the input. A fresh profile prefers configured Nexus Auto (Fireworks `auto`), then Gemini, otherwise local rules. An existing explicit preference is preserved, including the old Fireworks opt-out. Check the label before typing. Cloud use, including interim captions and draft generation, can incur charges. Availability means a key is configured, not that the account has access or credit. Preferences use `spoke.providers.v2`. Model overrides: `SPOKE_FIREWORKS_MODEL`, `SPOKE_GEMINI_MODEL`, `SPOKE_GEMINI_STT_MODEL`, `SPOKE_GEMINI_LIVE_MODEL`, `SPOKE_GEMINI_VOICE`.
+Open **Settings > Voice & AI** or click the engine beside the input. A fresh profile prefers configured Nexus Auto (Fireworks `auto`, which routes each turn between models; saved benchmark turns reported `deepseek-v4p1-flash-1214-ultrafast` except one that reported `glm-5p3`), then Gemini, otherwise local rules. An existing explicit preference is preserved, including the old Fireworks opt-out. Check the label before typing. Cloud use, including interim captions and draft generation, can incur charges. Availability means a key is configured, not that the account has access or credit. Preferences use `spoke.providers.v2`. Model overrides: `SPOKE_FIREWORKS_MODEL`, `SPOKE_GEMINI_MODEL`, `SPOKE_GEMINI_STT_MODEL`, `SPOKE_GEMINI_LIVE_MODEL`, `SPOKE_GEMINI_VOICE`.
 
 Open **Settings** with `Ctrl+,` or `Cmd+,`. Workspace, grid, snapping, scroll, tool behavior, voice preview and handoff defaults are saved in `spoke.editor.v1` in this browser. Choose **Canvas > Background > Plain white** to remove the dot grid. Exports always omit the grid.
 
@@ -142,7 +142,7 @@ Replay, export or permanently delete a session in the same settings section. ZIP
 
 ## Approval and MCP retrieval
 
-Say or type **Hand off this thing to T3 Code** to prepare an editable first message and PNG. **Publish and start agent** connects to the configured T3 endpoint, publishes the snapshot locally, then requests a new planning thread with approval-required permissions. If authorization is required, complete it first and confirm again. Use **open review** for the full snapshot manager, other destinations, and revocation. In that view, tick **Approve this exact prompt and PNG** before publishing.
+Say or type **Hand off this thing to T3 Code** to prepare an editable first message and PNG for a **whole-board** handoff: every active item goes into the review (to hand off only part of the board, select the cards or say "send the … flow to Claude Code"). **Publish and start agent** connects to the configured T3 endpoint, publishes the snapshot locally, then requests a new planning thread with approval-required permissions. If authorization is required, complete it first and confirm again. Use **open review** for the full snapshot manager, other destinations, and revocation. In that view, tick **Approve this exact prompt and PNG** before publishing.
 
 Images can be dropped or pasted. Image content is stored in this browser's IndexedDB, not in the SQLite backup. Clearing site data removes it. The board AI receives image labels rather than pixels. Exported and delivered PNGs include visible images. All template items start as editable proposals: accept the objects you want included before sending.
 
@@ -186,7 +186,7 @@ Only approved, non-revoked snapshots are served; drafts never are. Revoking stop
 
 ## Thinking and project files
 
-Use **Ctrl+K** to search across boards, objects and transcripts. **Activity > Topics** builds a local overview, links related ideas and lists outstanding questions. Review handoff from Topics starts with accepted objects only. Review the scope and approve it explicitly. Agent evidence and human verification are separate; see [progress and verification](progress-contract.md).
+Use **Ctrl+K** to search across boards, objects and transcripts. **Activity > Topics** builds a local overview, links related ideas and lists outstanding questions. Review handoff from Topics starts with accepted objects only. Review the scope and approve it explicitly. Agent evidence and human verification are separate; see [progress and verification](progress-contract.md). MCP has no verify tool: an agent can only report claims, while verification is a separate action in Spoke's UI protected by the browser-only session cookie. A local process with disk access could still edit the stored files.
 
 Select items for **Align and distribute** or **Frames and fields**. Frames wrap the selection without adding a requirement; select a frame from a member to move the collection. Frame outlines are editor-only. Screen, table, terminal and database fields are editable one line at a time. **Activity > History** stores named versions with a preview, separate from automatic undo. Restoring changes the board, not past transcripts. Named versions count toward the workspace storage limit and are not in project exports.
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { captureStyles, captureText, noteLabel, presentationCommand, presentCapture, recomposeNotes } from './capture.ts';
+import { captureStyles, captureText, noteLabel, presentationCommand, presentCapture, recomposeNotes, requestsLayout } from './capture.ts';
 import { brief, interpret, scope, type Board } from './model.ts';
 import { exportProject, openProject } from './projectFile.ts';
 import { applyStudioPlan, capturePlan, emptyInsight, parseStudioPlan, type StudioPlan, type StudioRequest } from './studio.ts';
@@ -236,6 +236,43 @@ test('ambiguous references, explicit drawings and visual-only annotations do not
   assert.deepEqual((await openProject(file)).board, marked);
   const drawing = interpret(blank, 'Cart -> Checkout', []);
   assert.deepEqual(presentCapture(blank, drawing, 'Cart -> Checkout', 'outline', []), drawing);
+});
+
+test('layout words in ordinary sentences are not layout commands', () => {
+  for (const sentence of [
+    'Users can move saved cards between wallets.',
+    'Smaller shops need saved cards.',
+    'Pick a color for each label.',
+    'The app should align cards to a grid.',
+    'People can choose a bigger plan later.',
+    'Let users move cards into folders.',
+  ]) assert.equal(requestsLayout(sentence), false, sentence);
+  for (const command of [
+    'Move the saved cards to the right.',
+    'Okay, move the saved cards to the right.',
+    'Make it bigger.',
+    'Make the cards smaller.',
+    'Change the color of the header.',
+    'Align these.',
+    'Make it look like a dashboard.',
+    'Recolour these notes.',
+    'Resize the header.',
+  ]) assert.equal(requestsLayout(command), true, command);
+});
+
+test('ordinary sentences with layout words still ground new cards and ignore existing-node layout rows', () => {
+  const before = capture(blank, 'Recurring payments');
+  const existingId = before.items[0].id;
+  for (const text of ['Users can move saved cards between wallets.', 'Smaller shops need saved cards.', 'Pick a color for each label.']) {
+    const request: StudioRequest = { board: before, text, engine: 'nexus', selected: [], context: [], preview: false };
+    const next = capturePlan(request, {
+      confidence: 1, insight: emptyInsight(),
+      patches: [{ op: 'add', text: 'Merchant rewards', kind: 'feature', ref: 'n1' }],
+      layout: [{ id: existingId, x: 900 }, { id: 'n1', x: 500, visual: { shape: 'screen', lines: ['Wallets'] } }],
+    });
+    assert.equal(next.patches.length, 0, text);
+    assert.deepEqual(next.layout, [], text);
+  }
 });
 
 test('ordinary cloud capture ignores unsolicited rearrangement and grouping in both preview and final', () => {

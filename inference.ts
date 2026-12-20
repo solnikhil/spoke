@@ -379,10 +379,10 @@ function parseBoard(value: unknown): Board {
     const id = readId(raw.id);
     if (ids.has(id)) throw new Error("bad_board");
     ids.add(id);
-    if (typeof raw.text !== "string" || raw.text.length > 2000) throw new Error("bad_board");
+    if (typeof raw.text !== "string") throw new Error("bad_board");
     const item: Item = {
       id,
-      text: raw.text,
+      text: raw.text.slice(0, 2000),
       x: number(raw.x),
       y: number(raw.y),
       w: number(raw.w),
@@ -730,6 +730,10 @@ function isKind(value: string): value is Kind {
   return (KINDS as readonly string[]).includes(value);
 }
 
+function isStatus(value: string): value is Status {
+  return (STATUSES as readonly string[]).includes(value);
+}
+
 function maxSuffix(ids: string[], prefix: string): number {
   let max = 0;
   const pattern = new RegExp("^" + prefix + "(\\d+)$");
@@ -1002,7 +1006,7 @@ function applySupersede(ctx: ApplyCtx, patch: Extract<Patch, { op: "supersede" }
     const before = old.text;
     old.text = text;
     const nextKind = patch.kind ?? (isKind(old.kind) ? old.kind : inferKind(text, false));
-    const nextStatus = patch.status ?? "accepted";
+    const nextStatus = patch.status ?? (isStatus(old.status) ? old.status : "accepted");
     const kindChanged = nextKind !== old.kind;
     old.kind = nextKind;
     if (nextStatus !== old.status) setItemStatus(ctx, old, nextStatus);
@@ -1023,7 +1027,8 @@ function applySupersede(ctx: ApplyCtx, patch: Extract<Patch, { op: "supersede" }
   }
   const kind = patch.kind ?? inferKind(text, false);
   const status =
-    patch.status ?? (kind === "question" ? "open" : kind === "decision" ? "accepted" : statusFromText(text, false));
+    patch.status ??
+    (kind === "question" ? "open" : kind === "decision" ? "accepted" : PROPOSED_RE.test(text) ? "proposed" : isStatus(old.status) ? old.status : "accepted");
   const created = addItem(ctx, text, {
     kind,
     status,
@@ -1096,8 +1101,12 @@ function applyGroup(ctx: ApplyCtx, patch: Extract<Patch, { op: "group" }>): void
   const slug = patch.name?.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 32);
   const taken = (id: string) => ctx.items.some((item) => item.group === id && !members.includes(item));
   const named = slug && !/^g\d+$/.test(slug) ? (taken(slug) ? `${slug}-${ctx.nextGroup++}` : slug) : undefined;
-  const generic = existing && /^g\d+$/.test(existing);
-  const groupId = (generic && named) || existing || named || "g" + ctx.nextGroup++;
+  const groupId =
+    existing === undefined
+      ? named ?? "g" + ctx.nextGroup++
+      : named && slug !== existing
+        ? named
+        : existing;
   for (const member of members) {
     if (member.group !== groupId) {
       member.group = groupId;

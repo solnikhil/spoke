@@ -26,9 +26,22 @@ export function isStructuredRequest(text: string) {
   return /^(?:(?:please|just|can you|could you|would you|let's) )*(?:draw|sketch|diagram|wireframe|map|compare|design|visualize|connect|link|group|ungroup|regroup|arrange|move|resize|restyle|recolor|redraw|tidy|turn (?:this|these|the)|(?:add|make|show|create|build|generate) (?:me )?(?:(?:a|an|the|new|simple) )?(?:card|note|screen|flow|diagram|wireframe|chart|table|architecture|map|mind map|sketch|timeline|roadmap|user flow|user journey))\b|->|=>/i.test(text);
 }
 
+// Layout words only count as a request when the speaker is commanding the board, not when the words merely appear
+// in a sentence ("Users can move saved cards between wallets", "Smaller shops need saved cards", "pick a color for").
+const LAYOUT_LEAD = "(?:^|[.!?;]\\s+)(?:(?:okay|ok|alright|all right|right|yeah|so|and|then|now|please|just|also|actually|wait|hey|well|um+|uh+|hmm+|can you|could you|would you|will you|let['’]s|let us)[,;:]?\\s+)*";
+const LAYOUT_COMMAND = new RegExp([
+  // "move the cards to the right", "align these", "resize the header", "rearrange the board"
+  `${LAYOUT_LEAD}(?:move|resize|rearrange|realign|align|reorder|restyle|recolour|recolor|reposition|redraw|tidy)\\b`,
+  // "make it bigger", "make the cards smaller", "make it look like a dashboard"
+  `${LAYOUT_LEAD}(?:make|render|turn|scale|grow|shrink)\\b[^.!?]*\\b(?:larger|bigger|smaller|wider|taller|look like|colou?r|layout|size)\\b`,
+  // "change the color of the header", "set the layout", "update the style"
+  `${LAYOUT_LEAD}(?:change|set|switch|update|use|apply|redo|fix)\\b[^.!?]*\\b(?:colou?r|layout|size|look like|style)\\b`,
+  // "color these red", "colour the cards blue"
+  `${LAYOUT_LEAD}(?:color|colour)\\s+(?:it|this|that|these|those|them|the\\b|all\\b|everything\\b)`,
+].join("|"), "i");
+
 export function requestsLayout(text: string) {
-  return isStructuredRequest(text) ||
-    /\b(?:larger|bigger|smaller|wider|taller|resize|colour|color|recolour|move|rearrange|align|reorder|restyle|layout|reposition|redraw|look like)\b/i.test(text);
+  return isStructuredRequest(text) || LAYOUT_COMMAND.test(text);
 }
 
 function canFormat(item: Item) {

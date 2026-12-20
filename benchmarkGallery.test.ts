@@ -4,17 +4,17 @@ import test from 'node:test';
 import { applyStudioPlan, buildStudioMessages, capturePlan, emptyInsight, parseStudioPlan, type StudioRequest } from './studio.ts';
 import gallery from './benchmarkGallery.ts';
 import { evaluate } from './benchmarkRunner.ts';
-import { localCapture } from './benchmarkStress.ts';
+import { localCapture, modelMismatches, NEXUS_MODEL } from './benchmarkStress.ts';
 import { interpret } from './model.ts';
 
 test('long conversation rejects incomplete traces and checks intermediate decisions', async () => {
   assert.equal(gallery.turns.length, 50);
-  const { results, checks } = await evaluate(gallery, localCapture);
-  assert.deepEqual(gallery.assess(results.slice(1)), { completed: false });
+  const { results, checks } = await evaluate(gallery, localCapture, 'local');
+  assert.deepEqual(gallery.assess(results.slice(1), 'local'), { completed: false });
   assert.equal(checks.beaconUnapproved, true);
   const proposal = results[17].board.items.find(item => /beacon/i.test(item.text))!;
   proposal.status = 'accepted';
-  assert.equal(gallery.assess(results).beaconUnapproved, false);
+  assert.equal(gallery.assess(results, 'local').beaconUnapproved, false);
 });
 
 test('a card edit preserves its identity, other fields and unrelated notes', () => {
@@ -63,10 +63,16 @@ test('saved gallery runs expose historical overclaims separately from the frozen
   const first = read('gallery-nexus-01');
   const second = read('gallery-nexus-02');
   const replay = read('gallery-recall-final');
-  for (const run of [first, second]) {
-    assert.deepEqual(run.turns, gallery.turns);
-    assert.deepEqual(gallery.assess(run.results), run.checks);
-  }
+  for (const run of [first, second]) assert.deepEqual(run.turns, gallery.turns);
+  // The second run used the expected model on every turn, so it rescores to its stored checks.
+  assert.deepEqual(gallery.assess(second.results), second.checks);
+  // The first run is not a complete Nexus run: "Nexus Auto" routed turn 11 to glm-5p3.
+  // complete() reports that as a mismatch instead of scoring a mixed-model trace as if it were all Nexus.
+  assert.deepEqual(modelMismatches(first.results), [{ turn: 11, model: 'glm-5p3' }]);
+  assert.deepEqual(gallery.assess(first.results), { completed: false });
+  // With the model requirement bypassed, the stored 16/22 checks still reproduce, so the checks themselves did not change.
+  const asNexus = first.results.map((result: { model: string }) => ({ ...result, model: NEXUS_MODEL }));
+  assert.deepEqual(gallery.assess(asNexus), first.checks);
   const deniesHistory = /(?:no other|never|only).{0,70}(?:was|were|ever|previously).{0,30}(?:recorded|discussed|considered|chosen)/i;
   assert.match(second.results[23].board.items.map((item: { text: string }) => item.text).join(' '), /CSV/i);
   assert.match(second.results[47].insight.answer, deniesHistory);

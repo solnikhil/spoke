@@ -5,5 +5,6 @@ export type Benchmark = {
   id: string;
   turns: string[];
   initial?: Board;
-  assess(results: StudioResult[]): Record<string, boolean>;
+  // The optional model lets offline tests score local or fixture results; live benchmarks use the default Nexus model.
+  assess(results: StudioResult[], model?: string): Record<string, boolean>;
 };

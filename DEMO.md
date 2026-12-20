@@ -22,7 +22,7 @@ Click the mic and say these lines, pausing about a second after each:
 6. "You have to describe one detail that is not visible in the photo before you can claim."
 
 Point out while it happens:
-- Each turn lands on the canvas in about 1.5 s. Nexus Auto runs every turn.
+- Each turn's server round trip was about 1.5 s in saved runs. That excludes speech finalisation and drawing on the canvas; end-to-end speech-to-paint time has not been measured. Nexus Auto picks the model each turn (saved benchmark turns ran on deepseek-v4p1-flash-1214-ultrafast, with one routed to glm-5p3).
 - The steps chain into a flow on their own.
 - "Put X before Y" re-links the flow instead of adding a duplicate.
 - The claim rule is drawn as a constraint, not an ordinary note.
@@ -43,16 +43,18 @@ Point out:
 
 Point out the named group label. Open **Activity > Outline** to show the group and the original words behind each card.
 
+> Risk: this exact grouping previously benefited from benchmark-specific prompt wording that has been removed. The two privacy cards (blurred photos, describe a hidden detail before claiming) are still the intended members, but the model may now group only one of them or pull in the ID-routing card or the 60-day retention rule. Rehearse this line on the current build before recording. If the group is wrong or empty, select the two privacy cards and say "group these" instead.
+
 ## 2:10 – 2:50 · Hand off
 
-11. "Send the logging flow and the privacy stuff to cloud code."
+11. "Send the logging flow and the privacy stuff to Claude Code."
 
 Point out:
-- The review opens already scoped to those cards, with Claude Code selected even though the recognizer heard "cloud code".
+- The review opens already scoped to those cards, with Claude Code selected. (The recognizer often hears "cloud code"; Spoke maps that to Claude Code.)
 - Nexus writes the brief, and the PNG matches the scope exactly.
 - Nothing leaves the machine until you tick **Approve** and click **Publish snapshot**.
 
-If an agent is connected, switch to it and ask it to list Spoke handoffs and plan the top one. Switch back, click **Agent progress**, and show its report labeled "claims, not verification". Then click **Mark verified** on one card.
+If an agent is connected (for example Claude Code with Spoke's MCP server registered), switch to it and ask it to list Spoke handoffs and plan the top one. Switch back, click **Agent progress**, and show its report labeled "claims, not verification". Then click **Mark verified** on one card.
 
 ## 2:50 – 3:00 · Close
 

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -25,6 +25,29 @@ const HANDOFF_ID = /^h_[a-f0-9]{32}$/;
 const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
 const DESTINATIONS = new Set(['t3', 'cursor', 'claude-code', 'codex', 'other']);
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// Human-only actions (publish, verify, revoke) require a per-server-process random secret that is
+// handed only to the browser as an HttpOnly, SameSite=Strict cookie when the app shell is loaded.
+// The MCP server (mcp.mjs) never imports this module and never sees the secret. This blocks HTTP
+// forgery (blind curl, cross-site requests, replayed headers), not disk tampering: a local process
+// with filesystem access can still edit the store, and one that deliberately fetches the app shell
+// over loopback could obtain the cookie. Combined with the desktop x-spoke-desktop session key,
+// the browser is the only client that holds both.
+const HUMAN_COOKIE = 'spoke_human';
+const HUMAN_SECRET = randomBytes(32).toString('hex');
+const HUMAN_SECRET_BYTES = Buffer.from(HUMAN_SECRET);
+
+function hasHumanCookie(req: IncomingMessage): boolean {
+  const header = req.headers.cookie;
+  if (typeof header !== 'string') return false;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0 || part.slice(0, index).trim() !== HUMAN_COOKIE) continue;
+    const value = Buffer.from(part.slice(index + 1).trim());
+    if (value.length === HUMAN_SECRET_BYTES.length && timingSafeEqual(value, HUMAN_SECRET_BYTES)) return true;
+  }
+  return false;
+}
 
 class HttpError extends Error {
   readonly status: number;
@@ -383,7 +406,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload);
 }
 
-function guardRequest(req: IncomingMessage, mutate: boolean): string | null {
+function guardRequest(req: IncomingMessage, mutate: boolean, human = false): string | null {
   const host = req.headers.host;
   if (typeof host !== 'string' || !LOOPBACK_HOST.test(host)) {
     return 'Requests are only accepted from a loopback host.';
@@ -411,6 +434,9 @@ function guardRequest(req: IncomingMessage, mutate: boolean): string | null {
     if (typeof contentType !== 'string' || !contentType.toLowerCase().startsWith('application/json')) {
       return 'Content-Type must be application/json.';
     }
+  }
+  if (human && !hasHumanCookie(req)) {
+    return 'This action is reserved for the human reviewer in the Spoke browser session.';
   }
   return null;
 }
@@ -468,15 +494,28 @@ function createMiddleware(getProjectRoot: () => string): Middleware {
       sendJson(res, 400, { ok: false, error: { code: 'bad_request', message: 'Malformed request URL.' } });
       return;
     }
+    const method = req.method ?? 'GET';
     if (pathname !== API_BASE && !pathname.startsWith(`${API_BASE}/`)) {
+      if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '/index.html')) {
+        const host = req.headers.host;
+        const fetchSite = req.headers['sec-fetch-site'];
+        const browserShell =
+          typeof host === 'string' &&
+          LOOPBACK_HOST.test(host) &&
+          (typeof fetchSite !== 'string' || fetchSite === 'same-origin' || fetchSite === 'none');
+        if (browserShell) {
+          res.setHeader('Set-Cookie', `${HUMAN_COOKIE}=${HUMAN_SECRET}; HttpOnly; SameSite=Strict; Path=/__spoke`);
+        }
+      }
       next();
       return;
     }
     void (async () => {
       try {
-        const method = req.method ?? 'GET';
         const mutating = method !== 'GET' && method !== 'HEAD';
-        const guardError = guardRequest(req, mutating);
+        const humanOnly =
+          mutating && (pathname === API_BASE || /^\/__spoke\/handoffs\/[^/]+\/(?:verify|revoke)$/.test(pathname));
+        const guardError = guardRequest(req, mutating, humanOnly);
         if (guardError) throw new HttpError(403, 'forbidden', guardError);
         const projectRoot = getProjectRoot();
         const storeDir = resolveStoreDir(projectRoot);

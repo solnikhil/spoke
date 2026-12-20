@@ -227,7 +227,7 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
     }
     c.restore()
   }
-  if (!ghost && !full) {
+  if (!ghost) {
     const frames = new Map<string, { name: string, items: Item[], level: number }>()
     for (const item of board.items) {
       item.frames?.forEach(({ id, name }, level) => {
@@ -236,17 +236,18 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
       })
     }
     if (frames.size) {
+      const k = full ? 1 : 1 / px
       c.save()
       c.lineWidth = 1 / px
       c.strokeStyle = '#bdc8d9'
       c.fillStyle = '#455875'
-      c.font = '600 12px "DM Sans", sans-serif'
+      c.font = `600 ${12 * k}px "DM Sans", sans-serif`
       for (const frame of frames.values()) {
         const rect = bounds(frame.items)
-        const pad = 16 + frame.level * 14
-        const top = rect.y - 48 - frame.level * 32
+        const pad = (16 + frame.level * 14) * k
+        const top = rect.y - (48 + frame.level * 32) * k
         c.strokeRect(rect.x - pad, top, rect.w + 2 * pad, rect.y + rect.h + pad - top)
-        if (!lod) c.fillText(frame.name, rect.x - pad + 8, top + 17, rect.w + 2 * pad - 16)
+        if (!lod) c.fillText(frame.name, rect.x - pad + 8 * k, top + 17 * k, rect.w + 2 * pad - 16 * k)
       }
       c.restore()
     }
@@ -291,7 +292,7 @@ function paintBoard(c: CanvasRenderingContext2D, board: Board, full: boolean, gh
     c.stroke()
     const tail = routeTail(route)
     arrowHead(c, route.ex, route.ey, tail.x, tail.y)
-    if (!ghost && !lod && e.label && px >= 0.5) {
+    if (!ghost && !lod && e.label && (full || px >= 0.5)) {
       labels.push({ route, text: e.label, alpha: c.globalAlpha })
     }
   }
@@ -421,7 +422,7 @@ export function drawingBounds(board: Board, items = board.items) {
 }
 
 export async function exportPNG(board: Board): Promise<Blob> {
-  await Promise.all(board.items.map(item => item.imageId && loadImage(item.imageId)))
+  await Promise.all(board.items.map(item => item.imageId && loadImage(item.imageId).catch(() => undefined)))
   await fontsReady()
   const b = drawingBounds(board)
   const worldW = Math.max(1, b.w + EXPORT_PAD * 2)

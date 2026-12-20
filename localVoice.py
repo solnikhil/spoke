@@ -442,7 +442,9 @@ class WindowedEngine:
         if self.silence_frames * FRAME_MS >= self.endpoint_ms:
             self._finalize()
             return
-        if len(self.frames) * FRAME_MS >= self.max_window_ms:
+        # Reaching max_window_ms mid-speech must not split the turn: keep
+        # accumulating and only force a final at twice the window.
+        if len(self.frames) * FRAME_MS >= self.max_window_ms * 2:
             self._finalize()
             return
         new_ms = (len(self.frames) - self.decoded_frames) * FRAME_MS

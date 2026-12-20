@@ -337,9 +337,8 @@ async function runStudio(
       preview: speculative, allowEdits: request.mode !== "challenge" && (!!request.text || request.context.length > 0),
     });
     if (brainstorm) {
-      const original = new Set(request.board.items.map(item => item.id));
-      const added = result.board.edges.filter(edge => !original.has(edge.from) || !original.has(edge.to));
-      result.board.edges = [...request.board.edges, ...added];
+      const original = new Set(request.board.edges.map(edge => edge.id));
+      result.board.edges = [...request.board.edges, ...result.board.edges.filter(edge => !original.has(edge.id))];
     }
     return result;
   };

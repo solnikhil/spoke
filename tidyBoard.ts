@@ -309,15 +309,26 @@ export function tidyBoard(board: Board): Board {
   const movable = board.items.filter(item => !isFixed(item));
   if (movable.length < 2) return board;
 
-  const movableIds = new Map<string, number>();
-  movable.forEach((item, i) => movableIds.set(item.id, i));
+  const keysOf = (item: Item): string[] => {
+    const keys: string[] = [];
+    if (item.group) keys.push(`group:${item.group}`);
+    if (item.enclosure) keys.push(`enclosure:${item.enclosure}`);
+    for (const frame of item.frames ?? []) keys.push(`frame:${frame.id}`);
+    return keys;
+  };
+  const fixedKeys = new Set<string>();
+  for (const item of board.items) {
+    if (isFixed(item)) for (const key of keysOf(item)) fixedKeys.add(key);
+  }
+
   const groups = new DisjointSet(movable.length);
-  const byGroup = new Map<string, number>();
+  const byKey = new Map<string, number>();
   movable.forEach((item, i) => {
-    if (!item.group) return;
-    const prior = byGroup.get(item.group);
-    if (prior === undefined) byGroup.set(item.group, i);
-    else groups.union(prior, i);
+    for (const key of keysOf(item)) {
+      const prior = byKey.get(key);
+      if (prior === undefined) byKey.set(key, i);
+      else groups.union(prior, i);
+    }
   });
 
   const unitMap = new Map<number, number[]>();
@@ -330,9 +341,14 @@ export function tidyBoard(board: Board): Board {
 
   const units: Unit[] = [];
   const itemToUnit = new Map<string, number>();
+  const pinned = new Set<string>();
   for (const members of unitMap.values()) {
     members.sort((a, b) => a - b);
     const unitItems = members.map(i => movable[i]);
+    if (unitItems.some(item => keysOf(item).some(key => fixedKeys.has(key)))) {
+      for (const item of unitItems) pinned.add(item.id);
+      continue;
+    }
     const unitIndex = units.length;
     const unit = buildUnit(unitItems, Math.min(...members));
     units.push(unit);
@@ -384,7 +400,7 @@ export function tidyBoard(board: Board): Board {
   blocks.push(...clusterBlocks(singletons));
   blocks.sort((a, b) => a.rank - b.rank || a.key.localeCompare(b.key) || a.tie.localeCompare(b.tie));
 
-  const fixed = board.items.filter(isFixed);
+  const fixed = board.items.filter(item => isFixed(item) || pinned.has(item.id));
   const originX = fixed.length ? Math.max(...fixed.map(item => item.x + item.w)) + GAP_X : 0;
   const originY = 0;
   const totalArea = blocks.reduce((sum, block) => sum + (block.w + GAP_X) * (block.h + GAP_Y), 0);

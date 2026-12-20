@@ -1351,7 +1351,7 @@ const Surface = forwardRef<CanvasHandle, Props>(function Surface({ board, select
       const gone = (id: string) => dg.ids.has(id);
       const removed = (edge: Board["edges"][number]) => gone(edge.id) || gone(edge.from) || gone(edge.to);
       const next = { ...b, items: b.items.filter(i => !gone(i.id)), edges: b.edges.filter(e => !removed(e)) };
-      if (!reduced) fading.current.push({ until: dg.time + 155,
+      if (!reduced) fading.current.push({ until: performance.now() + 155,
         board: { items: b.items.filter(i => gone(i.id)), edges: b.edges.filter(removed) } });
       boardRef.current = next;
       changeRef.current(next);

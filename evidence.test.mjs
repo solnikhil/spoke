@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -91,9 +92,22 @@ let originHeader;
 let mcp;
 let firstId;
 let secondId;
+let humanCookie;
+
+async function readHumanCookie() {
+  const shell = await fetch(`${base}/`, { headers: { Accept: 'text/html' } });
+  assert.equal(shell.status, 200);
+  const setCookie = shell.headers.get('set-cookie') ?? '';
+  const match = /(?:^|,\s*)spoke_human=([a-f0-9]{64})/.exec(setCookie);
+  assert.ok(match, `app shell must hand the human cookie to the browser, got: ${setCookie}`);
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /SameSite=Strict/i);
+  assert.match(setCookie, /Path=\/__spoke/);
+  return `spoke_human=${match[1]}`;
+}
 
 function guardHeaders(overrides = {}) {
-  const headers = { 'Content-Type': 'application/json', Origin: originHeader, 'x-spoke-handoff': '1', ...overrides };
+  const headers = { 'Content-Type': 'application/json', Origin: originHeader, 'x-spoke-handoff': '1', Cookie: humanCookie, ...overrides };
   for (const [key, value] of Object.entries(headers)) {
     if (value === undefined) delete headers[key];
   }
@@ -136,6 +150,7 @@ before(async () => {
   assert.ok(address && typeof address === 'object' && address.port > 0);
   base = `http://127.0.0.1:${address.port}`;
   originHeader = base;
+  humanCookie = await readHumanCookie();
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [MCP_PATH],
@@ -306,6 +321,12 @@ test('a stored screenshot that no longer matches its recorded digest is withheld
 });
 
 test('only the guarded human endpoint records verification, separate from agent evidence', async () => {
+  const noCookie = await verifyRequest(firstId, { itemIds: ['item-a'], verdict: 'verified' }, { Cookie: undefined });
+  assert.equal(noCookie.status, 403);
+  const forgedCookie = await verifyRequest(firstId, { itemIds: ['item-a'], verdict: 'verified' }, { Cookie: `spoke_human=${'0'.repeat(64)}` });
+  assert.equal(forgedCookie.status, 403);
+  const shortCookie = await verifyRequest(firstId, { itemIds: ['item-a'], verdict: 'verified' }, { Cookie: 'spoke_human=abc' });
+  assert.equal(shortCookie.status, 403);
   const noOrigin = await verifyRequest(firstId, { itemIds: ['item-a'], verdict: 'verified' }, { Origin: undefined });
   assert.equal(noOrigin.status, 403);
   const foreign = await verifyRequest(firstId, { itemIds: ['item-a'], verdict: 'verified' }, { Origin: 'http://evil.example' });
@@ -405,7 +426,76 @@ test('evidence retention keeps the latest 25 reports and removes dropped screens
   assert.equal((await fetch(`${base}${API}/${secondId}/evidence/2/screenshot`)).status, 200);
 });
 
+test('publish, verify, and revoke reject requests without the browser human cookie', async () => {
+  const publishPayload = {
+    title: 'Forged handoff',
+    intent: 'Should never be published',
+    destination: 'other',
+    destinationLabel: 'Another assistant',
+    scope: 'all',
+    itemIds: ['item-a'],
+    edgeIds: [],
+    brief: 'Forged brief.',
+    image: { base64: boardPng.toString('base64') },
+  };
+  const forgedPublish = await fetch(`${base}${API}`, { method: 'POST', headers: guardHeaders({ Cookie: undefined }), body: JSON.stringify(publishPayload) });
+  assert.equal(forgedPublish.status, 403);
+  assert.equal((await forgedPublish.json()).error.code, 'forbidden');
+  const forgedVerify = await verifyRequest(secondId, { itemIds: ['item-x'], verdict: 'verified' }, { Cookie: undefined });
+  assert.equal(forgedVerify.status, 403);
+  const forgedRevoke = await fetch(`${base}${API}/${secondId}/revoke`, { method: 'POST', headers: guardHeaders({ Cookie: undefined }), body: '{}' });
+  assert.equal(forgedRevoke.status, 403);
+  // Agent-accessible reads and MCP writes keep working without the cookie.
+  assert.equal((await getJson(`${API}/${secondId}/evidence`)).response.status, 200);
+  assert.equal((await getJson(`${API}/${secondId}/progress`)).response.status, 200);
+  assert.equal((await getJson(`${API}/${secondId}/evidence`)).body.verifications.length, 0);
+  const stillActive = await mcp.callTool({ name: 'report_progress', arguments: { id: secondId, status: 'in_progress', message: 'Still agent-writable' } });
+  assert.notEqual(stillActive.isError, true, textOf(stillActive));
+  const listed = (await getJson(API)).body.handoffs;
+  assert.equal(listed.some((handoff) => handoff.title === 'Forged handoff'), false);
+  assert.equal(listed.find((handoff) => handoff.id === secondId).revokedAt, null);
+});
+
+test('a stale progress lock left by a killed writer is reclaimed', async () => {
+  const dir = path.join(storeDir, 'snapshots', secondId);
+  const lock = path.join(dir, 'progress.json.lock');
+  // A lock owned by a process that has already exited is stale immediately.
+  const dead = spawnSync(process.execPath, ['-e', '']);
+  assert.ok(Number.isInteger(dead.pid) && dead.pid > 0);
+  await fs.mkdir(lock);
+  await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: dead.pid, createdAt: new Date().toISOString() }));
+  const afterDeadOwner = await mcp.callTool({ name: 'report_progress', arguments: { id: secondId, status: 'in_progress', message: 'After dead owner' } });
+  assert.notEqual(afterDeadOwner.isError, true, textOf(afterDeadOwner));
+  assert.equal(await fs.stat(lock).then(() => true, () => false), false);
+
+  // A lock with no owner file (killed between mkdir and write) is stale once it is old enough.
+  await fs.mkdir(lock);
+  const old = new Date(Date.now() - 60_000);
+  await fs.utimes(lock, old, old);
+  const afterOldLock = await mcp.callTool({ name: 'report_progress', arguments: { id: secondId, status: 'in_progress', message: 'After old lock' } });
+  assert.notEqual(afterOldLock.isError, true, textOf(afterOldLock));
+  assert.equal(await fs.stat(lock).then(() => true, () => false), false);
+
+  // A fresh lock held by a live process is respected rather than stolen.
+  await fs.mkdir(lock);
+  await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }));
+  try {
+    const busy = await mcp.callTool({ name: 'report_progress', arguments: { id: secondId, status: 'in_progress', message: 'Blocked by live lock' } });
+    assert.equal(busy.isError, true);
+    assert.equal(await fs.stat(lock).then(() => true, () => false), true);
+  } finally {
+    await fs.rm(lock, { recursive: true, force: true });
+  }
+  const { progress } = (await getJson(`${API}/${secondId}/progress`)).body;
+  const messages = progress.map((update) => update.message);
+  assert.ok(messages.includes('After dead owner'));
+  assert.ok(messages.includes('After old lock'));
+  assert.equal(messages.includes('Blocked by live lock'), false);
+});
+
 test('revocation closes evidence, screenshots, verification, and MCP evidence writes together', async () => {
+  const unguardedRevoke = await fetch(`${base}${API}/${firstId}/revoke`, { method: 'POST', headers: guardHeaders({ Cookie: undefined }), body: '{}' });
+  assert.equal(unguardedRevoke.status, 403);
   const revoke = await fetch(`${base}${API}/${firstId}/revoke`, { method: 'POST', headers: guardHeaders(), body: '{}' });
   assert.equal(revoke.status, 200);
   assert.equal((await getJson(`${API}/${firstId}/evidence`)).response.status, 404);

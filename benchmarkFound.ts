@@ -3,8 +3,14 @@
 // Checks were fixed before the first live run. After run 01, two checker bugs were corrected (the board was right in
 // both): turn 7's ID pattern also matched the "ID cards go to security" note, and turn 10 counted a separate rule
 // explaining the blur. After run 03, turn 14 missed "paid" (pattern was /pay/). No check was loosened to pass a wrong board.
+// Later, during submission review, checks were tightened without changing the saved runs:
+// - 21.privacyGrouped now requires BOTH privacy constraints (claim detail and blurred photos) and rejects the
+//   non-privacy cards (ID/security, 60-day retention, claim code), which run 03 had grouped under "privacy".
+// - unchanged() now compares insight summary, questions and considerations (and answer on non-recall turns), so
+//   run 01's handoff turn, which rewrote the summary and added an answer, fails 22.handoffNotCaptured.
+// - complete() now requires every result's model to equal NEXUS_MODEL, so a routed turn cannot pass as Nexus.
 import type { Benchmark } from './benchmarkTypes.ts';
-import { accepted, complete, live, unchanged } from './benchmarkStress.ts';
+import { accepted, complete, live, NEXUS_MODEL, unchanged } from './benchmarkStress.ts';
 import type { StudioResult } from './studio.ts';
 
 const turns = [
@@ -49,18 +55,24 @@ const verify = /checks? id|verify id|id check/i;
 const release = /releas/i;
 const push = /push/i;
 const pay = /\bpa(?:y|id|ying)\b/i;
+const blur = /blur/i;
+const claimDetail = /describe|not visible|one detail/i;
+// Cards that are not privacy constraints: the ID check and its routing rule, the retention rule and the claim code.
+const nonPrivacy = [/check (?:for )?id|id cards?|security/i, /\b(?:60|sixty)[ -]?days?\b|stored for|retention/i, /claim code/i];
 
 const found: Benchmark = {
   id: 'found',
   turns,
-  assess(r) {
-    if (!complete(r, turns.length)) return { completed: false };
+  assess(r, model = NEXUS_MODEL): Record<string, boolean> {
+    if (!complete(r, turns.length, model)) return { completed: false };
     const fresh = (index: number) => live(r[index]).length - live(r[index - 1]).length;
     const log = [photo, category, tag, shelf];
     const arch = [/tablet/i, /web app/i, /^api$/i, /postgres/i, /\bs3\b|s three/i];
     const archItems = arch.map(term => one(r[18], term));
     const archIds = new Set(archItems.flatMap(item => item ? [item.id] : []));
     const grouped = live(r[21]).filter(item => item.group);
+    const blurCards = grouped.filter(item => blur.test(item.text));
+    const claimCards = grouped.filter(item => claimDetail.test(item.text) && !blur.test(item.text));
     return {
       '2.oneTitle': find(r[2], /found it/i).length === 1,
       '4.headingOnly': fresh(4) <= 1,
@@ -74,10 +86,10 @@ const found: Benchmark = {
       '17.retentionRevised': find(r[17], /days/i).length === 1 && /sixty|60/i.test(find(r[17], /days/i)[0].text),
       '18.architecture': archItems.every(Boolean) &&
         r[18].board.edges.filter(edge => archIds.has(edge.from) && archIds.has(edge.to)).length >= 4,
-      '19.recallReadOnly': unchanged(r[18], r[19]) && /incentive/i.test(r[19].insight.answer ?? ''),
+      '19.recallReadOnly': unchanged(r[18], r[19], { answer: false }) && /incentive/i.test(r[19].insight.answer ?? ''),
       '20.pushApproved': accepted(r[20], push).length === 1 && /sdk|sms/i.test(accepted(r[20], push)[0].text),
-      '21.privacyGrouped': new Set(grouped.map(item => item.group)).size === 1 && grouped.some(item => /blur/i.test(item.text)) &&
-        !grouped.some(item => log.some(term => term.test(item.text))),
+      '21.privacyGrouped': new Set(grouped.map(item => item.group)).size === 1 && blurCards.length > 0 && claimCards.length > 0 &&
+        !grouped.some(item => nonPrivacy.some(term => term.test(item.text))),
       '22.handoffNotCaptured': unchanged(r[21], r[22]) && !find(r[22], /cloud|claude|send/i).length,
     };
   },

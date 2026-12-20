@@ -306,11 +306,40 @@ test('privacy scanner flags credentials and machine paths without echoing values
   assert.equal(results[0].findings[0].rule, 'windows-profile-path');
 });
 
+test('privacy scanner fails closed on oversized files and expands globs', t => {
+  const env = {};
+  const base = mkdtempSync(path.join(os.tmpdir(), 'spoke-privacy-glob-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(path.join(base, 'smoke-a', 'diagnostics'), { recursive: true });
+  mkdirSync(path.join(base, 'smoke-b', 'diagnostics'), { recursive: true });
+  writeFileSync(path.join(base, 'smoke-a', 'diagnostics', 'diagnostics.jsonl'), '{"reason":"crashed"}\n');
+  writeFileSync(path.join(base, 'smoke-b', 'diagnostics', 'leak.txt'), 'profile C:\\Users\\alice\\AppData\\Local\\Spoke\n');
+  assert.deepEqual(scanPaths(['reports', 'desktop/dist/smoke-*/diagnostics'], env, base), []);
+  const globbed = scanPaths(['smoke-*/diagnostics'], env, base);
+  assert.equal(globbed.length, 1);
+  assert.equal(globbed[0].file, path.join('smoke-b', 'diagnostics', 'leak.txt'));
+  assert.equal(globbed[0].findings[0].rule, 'windows-profile-path');
+
+  const bigDir = path.join(base, 'big');
+  mkdirSync(bigDir);
+  const big = path.join(bigDir, 'history.jsonl');
+  writeFileSync(big, Buffer.alloc(5 * 1024 * 1024 + 1, 0x61));
+  const oversized = scanPaths([bigDir], env, base);
+  assert.equal(oversized.length, 1);
+  assert.equal(oversized[0].file, path.join('big', 'history.jsonl'));
+  assert.deepEqual(oversized[0].findings, [{ rule: 'file-too-large', line: 0 }]);
+  const cli = spawnSync(process.execPath, [path.join(ROOT, 'ci', 'privacy.mjs'), bigDir], { encoding: 'utf8' });
+  assert.equal(cli.status, 1);
+  assert.match(cli.stderr, /file-too-large/);
+});
+
 test('CI workflow and desktop scripts keep the reliability checks wired', () => {
   const workflow = readFileSync(path.join(ROOT, '.github', 'workflows', 'windows.yml'), 'utf8');
   assert.match(workflow, /node ci\/package\.mjs\r?\n/); // Windows checkouts use CRLF
   assert.match(workflow, /node ci\/package\.mjs --built --report reports\/package\.json/);
   assert.match(workflow, /node ci\/privacy\.mjs reports/);
+  assert.match(workflow, /if: always\(\)\r?\n\s+run: node ci\/privacy\.mjs reports "desktop\/dist\/smoke-\*\/diagnostics"/);
+  assert.ok(workflow.indexOf('node ci/privacy.mjs') < workflow.indexOf('desktop/dist/smoke-*/diagnostics/'));
   assert.match(workflow, /desktop\/dist\/smoke-\*\/diagnostics\//);
   assert.match(workflow, /desktop\/dist\/build\/latest\.yml/);
   assert.match(workflow, /Spoke Setup \*\.exe\.blockmap/);
@@ -322,9 +351,13 @@ test('CI workflow and desktop scripts keep the reliability checks wired', () => 
   assert.match(smoke, /FIREWORKS_API_KEY/);
   assert.match(smoke, /SPOKE_MCP_TOKEN/);
   assert.match(smoke, /--keep-profile/);
+  assert.match(smoke, /if \(keep \|\| failed\)/);
   const main = readFileSync(path.join(ROOT, 'desktop', 'main.cjs'), 'utf8');
   assert.match(main, /planRecovery/);
   assert.match(main, /render-process-gone/);
+  const priorCrashes = main.indexOf("diagnostics.recentEvents(diagnosticsDir(), 'renderer-crash'");
+  const currentCrash = main.indexOf("report('renderer-crash'");
+  assert.ok(priorCrashes >= 0 && currentCrash >= 0 && priorCrashes < currentCrash);
   assert.match(main, /Restart service/);
   assert.match(main, /Diagnostics folder/);
   assert.match(main, /clearCache/);

@@ -2,6 +2,7 @@ import type { Item } from './model.ts';
 
 const decoded = new Map<string, ImageBitmap>();
 const pending = new Map<string, Promise<void>>();
+const failed = new Map<string, unknown>();
 
 async function store(id: string, value?: Blob): Promise<Blob> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -29,11 +30,17 @@ export function readImage(id: string) {
 
 export function loadImage(id: string) {
   if (decoded.has(id)) return Promise.resolve();
+  if (failed.has(id)) return Promise.reject(failed.get(id));
   const cached = pending.get(id);
   if (cached) return cached;
   const load = store(id).then(blob => createImageBitmap(blob)).then(bitmap => {
     decoded.set(id, bitmap);
+    pending.delete(id);
     window.dispatchEvent(new Event('spoke:image'));
+  }, error => {
+    pending.delete(id);
+    failed.set(id, error);
+    throw error;
   });
   pending.set(id, load);
   return load;
@@ -63,6 +70,7 @@ export async function importImage(file: File, x: number, y: number): Promise<Ite
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(), 'image/webp', .92));
   const imageId = crypto.randomUUID();
   await store(imageId, blob);
+  failed.delete(imageId);
   await loadImage(imageId);
   const fit = Math.min(1, 460 / Math.max(canvas.width, canvas.height));
   const w = canvas.width * fit, h = canvas.height * fit;

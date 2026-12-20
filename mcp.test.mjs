@@ -99,6 +99,18 @@ let server;
 let base;
 let originHeader;
 let mcp;
+let humanCookie;
+
+async function readHumanCookie() {
+  const shell = await fetch(`${base}/`, { headers: { Accept: 'text/html' } });
+  assert.equal(shell.status, 200);
+  const setCookie = shell.headers.get('set-cookie') ?? '';
+  const match = /(?:^|,\s*)spoke_human=([a-f0-9]{64})/.exec(setCookie);
+  assert.ok(match, 'the app shell must set the human-only cookie');
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /SameSite=Strict/i);
+  return `spoke_human=${match[1]}`;
+}
 
 async function startMcp() {
   const transport = new StdioClientTransport({
@@ -121,6 +133,7 @@ function publishRequest(payload, headerOverrides = {}) {
     'Content-Type': 'application/json',
     Origin: originHeader,
     'x-spoke-handoff': '1',
+    Cookie: humanCookie,
     ...headerOverrides,
   };
   for (const [key, value] of Object.entries(headers)) {
@@ -138,6 +151,7 @@ function revokeRequest(id, headerOverrides = {}) {
     'Content-Type': 'application/json',
     Origin: originHeader,
     'x-spoke-handoff': '1',
+    Cookie: humanCookie,
     ...headerOverrides,
   };
   for (const [key, value] of Object.entries(headers)) {
@@ -208,6 +222,7 @@ before(async () => {
   assert.ok(address && typeof address === 'object' && address.port > 0);
   base = `http://127.0.0.1:${address.port}`;
   originHeader = base;
+  humanCookie = await readHumanCookie();
   mcp = await startMcp();
 });
 
@@ -237,6 +252,13 @@ test('service starts empty on an ephemeral loopback port and exposes the MCP lau
 });
 
 test('local endpoints reject unguarded or malformed publishes without writing to the store', async () => {
+  const noCookie = await publishRequest(firstPayload, { Cookie: undefined });
+  assert.equal(noCookie.status, 403);
+  assert.equal((await noCookie.json()).error.code, 'forbidden');
+
+  const forgedCookie = await publishRequest(firstPayload, { Cookie: `spoke_human=${'a'.repeat(64)}` });
+  assert.equal(forgedCookie.status, 403);
+
   const noOrigin = await publishRequest(firstPayload, { Origin: undefined });
   assert.equal(noOrigin.status, 403);
   assert.equal((await noOrigin.json()).error.code, 'forbidden');
@@ -415,6 +437,8 @@ test('only MCP can append progress for active snapshot items; histories stay sep
 });
 
 test('revocation removes MCP access to the revoked handoff while the other stays retrievable', async () => {
+  const noCookie = await revokeRequest(firstId, { Cookie: undefined });
+  assert.equal(noCookie.status, 403);
   const unguarded = await revokeRequest(firstId, { Origin: undefined });
   assert.equal(unguarded.status, 403);
   const missingHeader = await revokeRequest(firstId, { 'x-spoke-handoff': undefined });

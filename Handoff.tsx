@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { brief, scope, type Board } from './model.ts';
 import { briefContext, parseVisual, writeBrief } from './studio.ts';
+import { isGenericGroupKey } from './handoffScope.ts';
 import { exportPNG } from './Surface.tsx';
 import DirectDelivery from './DirectDelivery.tsx';
 import { AgentProgress } from './AgentProgress.tsx';
@@ -307,7 +308,7 @@ function engineLabel(value: HandoffEngine): string {
 }
 
 function friendlyGroupName(groupId: string, items: Board['items']): string {
-  if (!/^g\d+$/.test(groupId)) return groupId;
+  if (!isGenericGroupKey(groupId)) return groupId;
   const labels = items
     .map((item) => item.text.trim())
     .filter((text) => text.length > 0)

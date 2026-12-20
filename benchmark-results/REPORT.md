@@ -1,15 +1,36 @@
 # Spoke benchmark results
 
-## Festival lost-and-found · unseen session · 23 turns
+## Disclosure: benchmark-derived prompt wording, and one routed turn
 
-`npm run benchmark -- found --live` is a session written after the Shed fixes, on a different topic, in speech-recognizer style (missing punctuation, "its" for "it's", "cloud code" for "Claude Code"). Its 14 checks were fixed before the first run. Run 01 originally scored 11/14. Two of its misses were checker bugs: the insertion was correct but the ID pattern also matched a second card, and an extra rule explaining the blur failed the one-card blur check. After run 03, the rejection check also missed "paid" because the pattern was `/pay/`. No check was loosened to pass a wrong board. All rows below use the corrected checks.
+Two kinds of leakage affected the live results below. Neither was intentional; both were found during submission review and are disclosed here rather than hidden.
 
-| Run | Checks | Misses | Median | p95 |
-|---|---:|---|---:|---:|
-| [01](found-nexus-01.json) | 13/14 | a comma-listed flow ("shows the claim code, checks ID, item is released") lost its links | 1,515 ms | 2,207 ms |
-| [02](found-nexus-02.json) | 14/14 | — | 1,579 ms | 2,002 ms |
-| [03](found-nexus-03.json) | 14/14 | — | 1,532 ms | 2,117 ms |
-| [04](found-nexus-04.json) | 14/14 | — | 1,580 ms | 2,014 ms |
+1. **Privacy-grouping answer in the prompt (Found).** After Found run 01 failed to group the privacy cards, commit `e1a799f` added the parenthetical `(claim checks and blurred photos belong to 'privacy')` to the `STUDIO_SYSTEM` prompt in `studio.ts`. **Found runs 02, 03 and 04 ran with that wording in the prompt**, so they are not unseen results. Only **Found run 01** is a truly unseen result. The wording is being removed from the prompt; reruns of Found with the clean prompt are pending and will be added here when run.
+2. **Shed homophone hints in the prompt.** The `STUDIO_SYSTEM` prompt told the model that speech may contain near-homophones, using `"rest" for "trust"`, `"letter" for "ladder"` and `"shed" for "sheet"` — all taken from the Shed recording. That line was added in commit `079bd03` (2026-12-20 18:40 IST). Shed run 07 and stress run 08 were saved at 19:01 IST, after that commit, so they ran with those hints. Shed runs 01–06 were saved earlier that day (13:36–14:00 IST), before the commit; the working-tree prompt at that time was not recorded. Shed is a regression replay of a recorded session either way, not an unseen result, but the hints are being removed and the rerun is pending.
+
+**Model correction (Gallery).** `gallery-nexus-01.json` turn 11 reports `glm-5p3`; its other 49 turns report `deepseek-v4p1-flash-1214-ultrafast`. "Nexus Auto" is a router and can send a turn to another model. `gallery-nexus-02.json` used `deepseek-v4p1-flash-1214-ultrafast` on all 50 turns. The scorer's `complete()` now requires every turn to report the expected model (exported as `NEXUS_MODEL`, overridable for offline fixtures), so run 01 is reported as incomplete for a Nexus run instead of being scored as one; its stored 16/22 checks still reproduce if the model field is ignored.
+
+**Tightened checks and rescoring.** Saved result JSON files were not modified. Rescoring them with the current `assess()` code (`benchmarkFound.test.ts`, `benchmarkStress.test.ts`) gives:
+
+| Saved run | Stored at save time | Current checks | Why it changed |
+|---|---|---|---|
+| Found 01 | 11/14 raw (13/14 after earlier checker-bug fixes) | **12/14** | `unchanged()` now compares insight summary, questions and considerations (and answer on non-recall turns). On the handoff command the model rewrote the summary, appended a consideration and set a stale answer, so `22.handoffNotCaptured` now fails alongside `15.handBackChained`. |
+| Found 03 | 14/14 | **13/14** | `21.privacyGrouped` now requires both privacy constraints (claim detail and blurred photos) and rejects the ID/security card, the 60-day retention rule and the claim code. Run 03's group also held the ID-routing card and the retention rule. |
+| Stress 01 | 27/34 | **26/34** | `12.recall` (wardrobe) now also fails because the recall turn rewrote the insight summary. |
+| Stress 03 | 33/34 | **32/34** | Same: `12.recall` now fails on a rewritten summary. |
+
+All other Found, Shed, Stress and Gallery scores are unchanged by the tightening. The tables in each section below show the current checks.
+
+## Festival lost-and-found · 23 turns · run 01 unseen, runs 02–04 after a prompt edit
+
+`npm run benchmark -- found --live` is a session written after the Shed fixes, on a different topic, in speech-recognizer style (missing punctuation, "its" for "it's", "cloud code" for "Claude Code"). Its 14 checks were fixed before the first run. Run 01 originally scored 11/14. Two of its misses were checker bugs: the insertion was correct but the ID pattern also matched a second card, and an extra rule explaining the blur failed the one-card blur check. After run 03, the rejection check also missed "paid" because the pattern was `/pay/`. No check was loosened to pass a wrong board. Rows below use the current, tightened checks (see the disclosure above).
+
+| Run | Unseen? | Checks | Misses | Median | p95 |
+|---|---|---:|---|---:|---:|
+| [01](found-nexus-01.json) | Yes | 12/14 (raw 11/14) | a comma-listed flow ("shows the claim code, checks ID, item is released") lost its links; the handoff turn rewrote the insight summary, added a consideration and set a stale answer | 1,515 ms | 2,207 ms |
+| [02](found-nexus-02.json) | No — prompt contained the privacy-grouping answer | 14/14 | — | 1,579 ms | 2,002 ms |
+| [03](found-nexus-03.json) | No — prompt contained the privacy-grouping answer | 13/14 | the privacy group also held the ID-routing card and the 60-day retention rule | 1,532 ms | 2,117 ms |
+| [04](found-nexus-04.json) | No — prompt contained the privacy-grouping answer | 14/14 | — | 1,580 ms | 2,014 ms |
+| Rerun after removing benchmark-specific prompt wording | — | pending | — | — | — |
 
 Fixes after run 01:
 - "Flow", "steps", "process", "journey", "pipeline" and "stages" now count as sequence words, so links stated that way are kept.
@@ -20,7 +41,7 @@ Fixes after run 01:
 - A grouping command that groups nothing now says why.
 - Named groups show their name in the outline.
 
-After the final prompt, [Shed 07](shed-nexus-07.json) scored 13/13 (median 1,467 ms) and [stress 08](stress-nexus-08.jsonl) scored 34/34.
+After the final prompt, [Shed 07](shed-nexus-07.json) scored 13/13 (median 1,467 ms) and [stress 08](stress-nexus-08.jsonl) scored 34/34. Both ran with benchmark-derived wording in the prompt; see the disclosure at the top.
 
 ### Handoff round trip (real app, real MCP client)
 
@@ -33,11 +54,11 @@ Run on 2026-12-20 against the dev server with an isolated `SPOKE_HANDOFF_DIR`:
 5. A stdio MCP client ran `list_handoffs`, `get_handoff` (8,141 characters, 5 items, 2 connections), `get_board_image` (PNG) and `report_progress` twice: started, then completed with evidence for 2 items.
 6. The handoff dialog showed both reports and the evidence, labeled as agent claims. "Mark verified" and "Flag concern" were stored separately and appear in Activity > Outline as "Verified by you" and "Flagged by you".
 
-The agent was a scripted MCP client, not a live T3 Code or Claude Code session. Spoke's MCP server isn't registered in this T3 Code install.
+The agent was a scripted stdio MCP client, not a live agent session. Spoke's handoff is a standard MCP server, so any MCP client can read it; it has not yet been tested with a live Claude Code or other agent session. Verification is separate from agent reporting: MCP has no verify tool, and the verify endpoint requires a browser-only session cookie (HttpOnly, SameSite=Strict, issued when the app shell loads) that a plain local HTTP client does not have. A local process with disk access could still edit the store.
 
 ## Shed tool library · recorded session replay · 29 turns
 
-`npm run benchmark -- shed --live` replays the 29 final phrases from the manual test recording `Spoke-test-2026-12-19T20-36-45-064Z`, verbatim from the speech recognizer, including its mishearings ("rest" for "trust", "return that" for "return, then"). The 13 checks target what went wrong on the board in that session. All rows below are rescored with the final checks. The turn-16 check was loosened after run 5 so that an open question about deposits also counts as not approved. Model: `deepseek-v4p1-flash-1214-ultrafast`.
+`npm run benchmark -- shed --live` replays the 29 final phrases from the manual test recording `Spoke-test-2026-12-19T20-36-45-064Z`, verbatim from the speech recognizer, including its mishearings ("rest" for "trust", "return that" for "return, then"). The 13 checks target what went wrong on the board in that session. This is a regression replay, not an unseen result, and the prompt at the time of run 07 contained homophone hints taken from this recording (see the disclosure at the top; rerun pending). Rows below are rescored with the current checks; scores are unchanged from the stored values. The turn-16 check was loosened after run 5 so that an open question about deposits also counts as not approved. Model: `deepseek-v4p1-flash-1214-ultrafast` on every turn.
 
 | Run | Checks | Misses | Median | p95 |
 |---|---:|---|---:|---:|
@@ -48,16 +69,18 @@ The agent was a scripted MCP client, not a live T3 Code or Claude Code session. 
 | [04](shed-nexus-04.json) | 11/13 | turn 12 dropped "Return"; conditional approval added a second deposit node | 1,546 ms | 1,796 ms |
 | [05](shed-nexus-05.json) | 12/13 | conditional approval added a second deposit node | 1,340 ms | 2,032 ms |
 | [06](shed-nexus-06.json) | 13/13 | — | 1,526 ms | 1,908 ms |
+| [07](shed-nexus-07.json) | 13/13 | — | 1,467 ms | 1,877 ms |
+| Rerun after removing homophone hints from the prompt | pending | — | — | — |
 
 Fixes between runs: ordinary capture drops new nodes whose words the speaker didn't say (words already on the board count half); heading-only phrases add at most a heading; "put X between A and B" re-links the chain; rules link with "applies to" only to flow steps; send/hand-off commands never become nodes; topic groups get a spoken name and exclude flow steps; recall questions may start with filler; rejections are remembered with the sentence that rejected them; and a conditional approval edits the idea in place.
 
-Known variance: turn 12 ("then return that both people rate each other") dropped the Return step in 3 of 6 runs. The next turn restored it each time. The stress suite after the final prompt: [07](stress-nexus-07.jsonl) 34/34. Earlier intermediate runs [05](stress-nexus-05.jsonl) got 32/34 (over-applied rule links, since fixed) and [06](stress-nexus-06.jsonl) got 33/34 (a "reason" link in wardrobe).
+Known variance: turn 12 ("then return that both people rate each other") dropped the Return step in 3 of 6 early runs (02, 03, 04). The next turn restored it each time. The stress suite after the final prompt: [07](stress-nexus-07.jsonl) 34/34 and [08](stress-nexus-08.jsonl) 34/34. Intermediate runs [05](stress-nexus-05.jsonl) got 32/34 (over-applied rule links, since fixed) and [06](stress-nexus-06.jsonl) got 33/34 (a "reason" link in wardrobe).
 
 Board placement, screen field layout, the terminal style, rule tinting and caption flags run in the client. The live benchmark doesn't measure them; `shedSession.test.ts` and `workflow.spec.ts` cover them.
 
 ## Museum kiosk · 50 turns
 
-The first live Nexus Auto run passed 16/22 checks. Three answers contained the expected fact but changed decision strings. One anecdote also changed decisions. One recall question had no answer and the final one repeated the previous timeout answer. After protecting recall and recognizing more personal observations, six targeted live requests passed against saved context. A second complete run passed 22/22. Both runs used deepseek-v4p1-flash-1214-ultrafast.
+The first live Nexus Auto run passed 16/22 checks. Three answers contained the expected fact but changed decision strings. One anecdote also changed decisions. One recall question had no answer and the final one repeated the previous timeout answer. After protecting recall and recognizing more personal observations, six targeted live requests passed against saved context. A second complete run passed 22/22. The second run used `deepseek-v4p1-flash-1214-ultrafast` on all 50 turns. The first run used it on 49 turns and `glm-5p3` on turn 11 (Nexus Auto routing), so the scorer now treats it as an incomplete Nexus trace; its stored 16/22 checks still reproduce when the model field is ignored.
 
 | Trace | Checks | Median completion | p95 completion |
 |---|---:|---:|---:|
@@ -72,19 +95,24 @@ The 22 checks stayed fixed. Only the first run was unseen. The final prompt was 
 
 ## Conversation stress (live Nexus Auto)
 
-Four complete runs used `deepseek-v4p1-flash-1214-ultrafast` via the local Studio endpoint. The same 24 synthetic turns and 34 checks were used in every run, with changes to Spoke between runs. All 96 Studio requests completed. The upper bound is 192 upstream requests including format retries; the reports do not count retries or measure cost. No recordings, private boards or handoff deliveries were involved.
+Eight complete runs used `deepseek-v4p1-flash-1214-ultrafast` on every turn via the local Studio endpoint (each run 8 + 12 + 4 = 24 synthetic turns, 34 checks, three projects). All 192 Studio requests completed. The upper bound is 384 upstream requests including format retries; the reports do not count retries or measure cost. No recordings, private boards or handoff deliveries were involved. Stress run 08 was saved after commit `079bd03` added the Shed homophone hints to the prompt (see disclosure); stress does not exercise those words. Totals below are rescored with the current checks: runs 01 and 03 drop by one because their recall turn rewrote the insight summary.
 
 | Saved run | Kiln | Wardrobe | Birdsong | Total | Median result | p95 result |
 |---|---:|---:|---:|---:|---:|---:|
-| [01](stress-nexus-01.jsonl) | 10/11 | 12/15 | 5/8 | 27/34 | 1,661.5 ms | 2,838 ms |
+| [01](stress-nexus-01.jsonl) | 10/11 | 11/15 | 5/8 | 26/34 | 1,661.5 ms | 2,838 ms |
 | [02](stress-nexus-02.jsonl) | 8/11 | 15/15 | 6/8 | 29/34 | 1,628 ms | 2,607 ms |
-| [03](stress-nexus-03.jsonl) | 11/11 | 14/15 | 8/8 | 33/34 | 1,690.5 ms | 2,595 ms |
+| [03](stress-nexus-03.jsonl) | 11/11 | 13/15 | 8/8 | 32/34 | 1,690.5 ms | 2,595 ms |
 | [04](stress-nexus-04.jsonl) | 11/11 | 15/15 | 8/8 | 34/34 | 1,633.5 ms | 2,772 ms |
+| [05](stress-nexus-05.jsonl) | 10/11 | 14/15 | 8/8 | 32/34 | 1,334.5 ms | 1,924 ms |
+| [06](stress-nexus-06.jsonl) | 11/11 | 14/15 | 8/8 | 33/34 | 1,203 ms | 1,478 ms |
+| [07](stress-nexus-07.jsonl) | 11/11 | 15/15 | 8/8 | 34/34 | 1,178.5 ms | 1,707 ms |
+| [08](stress-nexus-08.jsonl) | 11/11 | 15/15 | 8/8 | 34/34 | 1,266.5 ms | 1,602 ms |
 
 - Run 01 kept a discarded tangent, changed a proposal to an open question (not a requirement, but included in handoff), and expanded a specified path with two extra nodes and three extra edges. Studio now strips same-turn retractions before prompting, protects explicitly undecided proposals and constrains simple architecture chains.
 - Run 02 promoted a tentative photo during a later anecdote. Spoke now leaves filler out of recent reasoning context and prevents a time-bound personal observation from editing the board. Approval of an existing drawing no longer needs a duplicate decision node.
-- Run 03 preserved the three handoffs but added a "could include" link to a tentative suggestion. Ordinary tentative capture now needs a stated relationship to create a link.
+- Run 03 preserved the three handoffs but added a "could include" link to a tentative suggestion. Ordinary tentative capture now needs a stated relationship to create a link. Under the current checks it also fails wardrobe's recall check, because the recall turn rewrote the insight summary.
 - Run 04 passed all checks. Of 24 turns, 19 produced changed streamed previews (median 1,372 ms, p95 2,444 ms). The slowest completed result took 2,916 ms. Times exclude speech recognition and rendering.
+- Runs 05 and 06 fixed the extra links but still failed one check each: run 05 added rule links in kiln and wardrobe (32/34), run 06 added a "reason" link in wardrobe (33/34). Runs 07 and 08 passed all 34 checks on all three projects.
 
 In a separate offline replay of run 04, Adaptive, Outline and Diagram preserved 333 scoped whole-board and single-item Markdown comparisons, with zero overlapping visible item rectangles across 72 turn/style combinations. All nine final style/project exports reimported without board changes. Editable Adaptive snapshots: [kiln](kiln-04.spoke.json), [wardrobe](wardrobe-04.spoke.json), [birdsong](birdsong-04.spoke.json).
 

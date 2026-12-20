@@ -612,6 +612,27 @@ test("studio and brief prompts carry visual lines and fields for screens, schema
   }
 });
 
+test("studio prompt uses neutral examples instead of wording from benchmark sessions", () => {
+  const prompt = STUDIO_SYSTEM + "\n" + BRIEF_SYSTEM;
+  for (const leaked of [
+    /claim checks/i,
+    /blurred photos/i,
+    /\bprivacy\b/i,
+    /"rest" for "trust"/i,
+    /"letter" for "ladder"/i,
+    /"shed" for "sheet"/i,
+    /now the borrowing flow/i,
+    /group everything about trust/i,
+    /owners always have to approve/i,
+    /\bcourier\b/i,
+    /\bladder\b/i,
+    /\bshed\b/i,
+  ]) assert.doesNotMatch(prompt, leaked);
+  assert.equal(STUDIO_SYSTEM.includes("allergy labels and ingredient lists"), true);
+  assert.equal(STUDIO_SYSTEM.includes('such as "Billing"'), true);
+  assert.equal(STUDIO_SYSTEM.includes('"flour" for "flower"'), true);
+});
+
 test("a correction can reach an older named item and its connections beyond the context caps", () => {
   const items = [item("goal", "Restaurant discovery"), item("constraint", "Walking distance only")];
   for (let i = 0; i < 150; i++) items.push(item(`n${i}`, `Screen ${i}`));
@@ -765,6 +786,9 @@ test("collectGeminiCompletion joins split chunks and rejects error or empty stre
   await assert.rejects(() => collectGeminiCompletion(streamOf([line({ error: { message: "SECRET_STREAM_CANARY" } })])), /upstream_stream_error/);
   await assert.rejects(() => collectGeminiCompletion(streamOf([line({ promptFeedback: { blockReason: "SAFETY" } })])), /blocked_completion/);
   await assert.rejects(() => collectGeminiCompletion(streamOf([line({ candidates: [{ content: { parts: [{ text: "  " }] } }] })])), /empty_completion/);
+  await assert.rejects(() => collectGeminiCompletion(streamOf([
+    line({ candidates: [{ content: { role: "model", parts: [{ text: '{"patches":[' }] }, finishReason: "MAX_TOKENS" }] }),
+  ])), /completion_truncated/);
   await assert.rejects(() => collectGeminiCompletion(streamOf(["data: {broken\n\n"])), /invalid_stream_event/);
 });
 

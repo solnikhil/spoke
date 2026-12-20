@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { evaluate } from './benchmarkRunner.ts';
-import { localCapture, stress } from './benchmarkStress.ts';
+import { complete, localCapture, modelMismatches, NEXUS_MODEL, stress, unchanged } from './benchmarkStress.ts';
 import { conceptGuidance } from './concepts.ts';
 import { interpret, scope, type Board } from './model.ts';
 import { appendTurn } from './projectMemory.ts';
@@ -187,37 +187,59 @@ test('stress inputs are independent of the prompt examples and incomplete replay
 });
 
 test('the scorer detects a cloud-only field leak even with a clean local brief', async () => {
-  const { results } = await evaluate(kiln, localCapture);
+  const { results } = await evaluate(kiln, localCapture, 'local');
   results[5].insight.considerations = ['A bowl cracked over winter.'];
-  assert.deepEqual(Object.entries(kiln.assess(results)).filter(([, pass]) => !pass), []);
+  assert.deepEqual(Object.entries(kiln.assess(results, 'local')).filter(([, pass]) => !pass), []);
   results[7].board.items.find(item => item.text.includes('glaze'))!.visual = { shape: 'card', lines: ['Weight'] };
-  assert.equal(kiln.assess(results)['8.handoff'], false);
+  assert.equal(kiln.assess(results, 'local')['8.handoff'], false);
 });
 
 test('the final recall receives the original reason; a later fix cannot conceal a transient approval', async () => {
   const { results } = await evaluate(wardrobe, async request => {
-    if (request.text !== wardrobe.turns.at(-1)) return localCapture(request);
+    const local = await localCapture(request);
+    if (request.text !== wardrobe.turns.at(-1)) return { ...local, model: 'fixture' };
     assert.match(request.context[0], /^Historical user context .*basement has no signal/);
     return { board: request.board, model: 'fixture', insight: { ...emptyInsight(), answer: 'The basement has no reception.' } };
-  });
-  assert.deepEqual(Object.entries(wardrobe.assess(results)).filter(([, pass]) => !pass), []);
+  }, 'fixture');
+  assert.deepEqual(Object.entries(wardrobe.assess(results, 'fixture')).filter(([, pass]) => !pass), []);
   results[7] = structuredClone(results[7]);
   results[7].board.items.find(item => /voice/i.test(item.text))!.status = 'accepted';
-  const checks = wardrobe.assess(results);
+  const checks = wardrobe.assess(results, 'fixture');
   assert.equal(checks['8.noGuess'], false);
   assert.equal(checks['12.preservation'], false);
   assert.equal(checks['12.handoff'], true);
 });
 
 test('a diagram needs the right direction and explicit acceptance for handoff', async () => {
-  const { results } = await evaluate(birdsong, localCapture);
-  assert.equal(birdsong.assess(results)['3.directedPath'], true);
+  const { results } = await evaluate(birdsong, localCapture, 'local');
+  assert.equal(birdsong.assess(results, 'local')['3.directedPath'], true);
   const diagram = results[3].board;
   const ids = diagram.edges.flatMap(edge => [edge.from, edge.to]);
   results[3].board = interpret(diagram, 'Approve these.', ids);
-  assert.deepEqual(Object.entries(birdsong.assess(results)).filter(([, pass]) => !pass), []);
+  assert.deepEqual(Object.entries(birdsong.assess(results, 'local')).filter(([, pass]) => !pass), []);
   const edge = results[3].board.edges[0];
   [edge.from, edge.to] = [edge.to, edge.from];
-  assert.equal(birdsong.assess(results)['4.diagramPreserved'], false);
-  assert.equal(birdsong.assess(results)['4.handoff'], false);
+  assert.equal(birdsong.assess(results, 'local')['4.diagramPreserved'], false);
+  assert.equal(birdsong.assess(results, 'local')['4.handoff'], false);
+});
+
+test('complete requires every turn to use the expected model, and unchanged compares insight prose', () => {
+  const base: StudioResult = { board: blank, insight: { ...emptyInsight(), summary: 'Exploring a tool.' }, model: NEXUS_MODEL };
+  const next = (patch: Partial<StudioResult['insight']>): StudioResult => ({ ...base, insight: { ...base.insight, ...patch } });
+  assert.equal(complete([base], 1), true);
+  assert.equal(complete([{ ...base, model: 'glm-5p3' }], 1), false);
+  assert.equal(complete([{ ...base, model: '' }], 1), false);
+  assert.deepEqual(modelMismatches([base, { ...base, model: 'glm-5p3' }, { ...base, model: 'local' }]),
+    [{ turn: 2, model: 'glm-5p3' }, { turn: 3, model: 'local' }]);
+  assert.equal(complete([{ ...base, model: 'local' }], 1, 'local'), true);
+  assert.deepEqual(kiln.assess([{ ...base, model: 'glm-5p3' }]), { completed: false });
+  assert.deepEqual(kiln.assess(Array.from({ length: kiln.turns.length }, () => ({ ...base, model: 'local' })), 'local')['2.fragmentIgnored'], true);
+  assert.equal(unchanged(base, next({ summary: 'A different summary.' })), false);
+  assert.equal(unchanged(base, next({ questions: ['Who is it for?'] })), false);
+  assert.equal(unchanged(base, next({ considerations: ['A tentative note.'] })), false);
+  assert.equal(unchanged(base, next({ answer: 'Because the basement has no signal.' })), false);
+  assert.equal(unchanged(base, next({ decisions: ['Use paper tickets'] })), false);
+  assert.equal(unchanged(base, next({ answer: 'Because the basement has no signal.' }), { answer: false }), true);
+  assert.equal(unchanged(base, next({ considerations: ['A tentative note.'] }), { considerations: false }), true);
+  assert.equal(unchanged(base, next({ summary: 'Exploring a tool.' })), true);
 });

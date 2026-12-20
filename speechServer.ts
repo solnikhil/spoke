@@ -26,6 +26,9 @@ const MAX_PENDING_BYTES = 64 * 1024;
 const MAX_CLIENT_PAYLOAD = 16 * 1024;
 const MAX_UPSTREAM_PAYLOAD = 2 * 1024 * 1024;
 const MAX_UPSTREAM_BUFFER = 1024 * 1024;
+const FRAME_MS = 80;
+const MAX_DROPPED_MS = 3000;
+const MAX_DROPPED_FRAMES = Math.ceil(MAX_DROPPED_MS / FRAME_MS);
 const KEY_TIMEOUT_MS = 3000;
 const UPSTREAM_TIMEOUT_MS = 8000;
 const CLOSE_GRACE_MS = 3000;
@@ -230,6 +233,7 @@ function handleRelay(client: WebSocket, model: RemoteModel, opts: ResolvedOption
   let contextPending = false;
   const pending: Buffer[] = [];
   let pendingBytes = 0;
+  let droppedFrames = 0;
   let connectTimer: ReturnType<typeof setTimeout> | null = null;
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -324,9 +328,18 @@ function handleRelay(client: WebSocket, model: RemoteModel, opts: ResolvedOption
     if (!up || up.readyState !== WebSocket.OPEN) return;
     try {
       if (gemini) {
-        if (up.bufferedAmount > MAX_UPSTREAM_BUFFER) return;
+        if (up.bufferedAmount > MAX_UPSTREAM_BUFFER) {
+          droppedFrames += 1;
+          if (droppedFrames >= MAX_DROPPED_FRAMES) fail(1011, 'speech service unavailable');
+          return;
+        }
+        droppedFrames = 0;
         up.send(buildGeminiAudioMessage(frame));
       } else {
+        if (up.bufferedAmount > MAX_UPSTREAM_BUFFER) {
+          fail(1013, 'speech service is not reading');
+          return;
+        }
         up.send(frame, { binary: true });
       }
     } catch {

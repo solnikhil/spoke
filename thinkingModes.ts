@@ -6,7 +6,7 @@ export function inferIntent(text: string): ThinkingMode {
   const request = text.trim().replace(/^(?:(?:please|can you|could you|let's|just) )+/i, '');
   if (/^(?:challenge|critique|pressure.test|stress.test) (?:my|our|the|this|these)\b/i.test(request)) return 'challenge';
   if (/^(?:brainstorm|suggest alternatives|explore (?:ideas|options))\b/i.test(request)) return 'brainstorm';
-  if (/^(?:wireframe|design (?:an? |the )?(?:screen|interface|page))\b/i.test(request) ||
+  if (/^(?:wireframe|design (?:an? |the )?(?:[\w-]+ )?(?:screen|interface|page|flow|layout|view))\b/i.test(request) ||
     /^[^();]+\([^)]+\)\s*;\s*[^();]+\([^)]+\)/.test(request)) return 'design';
   if (/^(?:draw |map |diagram )?(?:the )?(?:system |backend )?architecture\b/i.test(request) ||
     /^[\w .-]+(?:\s*->\s*[\w .-]+){2,}$/i.test(request)) return 'architect';

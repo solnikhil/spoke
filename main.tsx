@@ -74,7 +74,7 @@ import type { LucideIcon } from 'lucide-react';
 
 import Canvas, { exportPNG, followArrows, type CanvasHandle } from './Surface.tsx';
 import { example, palette } from './art.ts';
-import { parseSpokenHandoff, resolveSpokenScope } from './handoffScope.ts';
+import { detectLocalCommand, isGenericGroupKey, matchNamedItems, resolveSpokenScope } from './handoffScope.ts';
 import { captureStyles, captureText, noteDetails, presentationCommand, presentCapture, readCaptureStyle, recomposeNotes, type CaptureStyle } from './capture.ts';
 import { mergeCanvasEdit, retired, workingBoard } from './workingBoard.ts';
 import { expandSelection, interpret, toggleSelection, type Board, type Item } from './model.ts';
@@ -113,7 +113,7 @@ import { newSession, VoiceBar, VoiceStats } from './VoiceBar.tsx';
 import { Arrange, Search, Structure, Versions, WorkspaceSearch } from './WorkspaceTools.tsx';
 import TopicView from './TopicView.tsx';
 import { useBoardRecorder } from './boardRecorder.ts';
-import { tidyBoard, wantsCleanup } from './tidyBoard.ts';
+import { tidyBoard } from './tidyBoard.ts';
 import { useBoardProgress } from './boardProgress.ts';
 
 const Handoff = lazy(() => import('./Handoff.tsx'));
@@ -405,123 +405,6 @@ function kindIcon(kind: string): LucideIcon {
   if (kind === 'constraint') return Lock;
   if (kind === 'note' || kind === 'action' || kind === 'feature' || kind === 'goal') return StickyNote;
   return Square;
-}
-
-type CommandMatch = { command: LocalCommand; destination?: HandoffDestination; target?: string };
-
-const HANDOFF_CMD_RE =
-  /^(?:hand ?off(?: (?:this|it|that|the|this board|the board)(?: board)?)?|hand (?:this|it|that|this board|the board) off|send (?:this|it|that|this board|the board)(?: off)?|send to .+|open (?:the )?(?:existing )?(?:handoff|hand off|handoff review|review))(?: to .+)?$/;
-
-const STOP_WORDS = new Set(['a', 'an', 'the', 'to', 'of', 'for', 'and', 'or', 'with', 'on', 'in', 'at', 'by', 'from', 'is', 'are', 'it', 'this', 'that', 'my']);
-
-function nameWords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]+/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
-}
-
-function matchNamedItems(items: Item[], name: string): Item[] {
-  const phrase = nameWords(name).join(' ');
-  if (!phrase) return [];
-  const wanted = nameWords(name).filter((w) => !STOP_WORDS.has(w));
-  const scored: { item: Item; score: number }[] = [];
-  for (const item of items) {
-    if (item.status === 'rejected') continue;
-    const words = nameWords(item.text);
-    const itemPhrase = words.join(' ');
-    if (!itemPhrase) continue;
-    if (itemPhrase === phrase) {
-      scored.push({ item, score: 3 });
-      continue;
-    }
-    if (itemPhrase.includes(phrase) || phrase.includes(itemPhrase)) {
-      scored.push({ item, score: 2 });
-      continue;
-    }
-    if (wanted.length) {
-      const pool = new Set(words);
-      const hit = wanted.filter((w) => pool.has(w)).length / wanted.length;
-      if (hit >= 0.5) scored.push({ item, score: hit });
-    }
-  }
-  if (scored.length === 0) return [];
-  const max = Math.max(...scored.map((entry) => entry.score));
-  return scored.filter((entry) => entry.score === max).map((entry) => entry.item);
-}
-
-function handoffDestinationIn(text: string): HandoffDestination | undefined {
-  if (/\bcursor\b/.test(text)) return 'cursor';
-  if (/\bclaude\b/.test(text)) return 'claude-code';
-  if (/\bt\s?3\b/.test(text)) return 't3';
-  if (/\bcodex\b/.test(text)) return 'codex';
-  return undefined;
-}
-
-function detectLocalCommand(text: string): CommandMatch | null {
-  const spoken = parseSpokenHandoff(text);
-  if (spoken) return { command: 'handoff', destination: spoken.destination, target: spoken.targets.join('\u001f') || undefined };
-  if (wantsCleanup(text.trim().replace(/[.!?,;:]+$/, '').replace(/,\s*/g, ' '))) return { command: 'cleanup' };
-  const t = text
-    .toLowerCase()
-    .replace(/[.!?,;:]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .replace(/^(?:(?:wait|no|actually|sorry|um|uh|ok|okay)[,\s]+)+/g, '')
-    .trim();
-  if (!t) return null;
-  if (
-    /^(undo|undo that|undo this|go back|step back|revert that|take that back|scratch that|scratch this|scratch it)$/.test(
-      t,
-    )
-  ) {
-    return { command: 'undo' };
-  }
-  if (/^(redo|redo that|redo this)$/.test(t)) return { command: 'redo' };
-  if (
-    /^(stop|stop listening|stop the mic|stop mic|mute|mute the mic|mute microphone|mute the microphone|turn off the mic|turn off the microphone|stop voice|pause listening|be quiet|quiet)$/.test(
-      t,
-    )
-  ) {
-    return { command: 'mute' };
-  }
-  if (
-    /^(?:please\s+)?(?:ask(?: (?:them|him|her|it|the agent|an agent|the ai))? for a plan|request a plan|plan only)(?: only)?(?:\s+to\s+.+)?$/.test(
-      t,
-    )
-  ) {
-    return { command: 'handoff', destination: handoffDestinationIn(t) };
-  }
-  const normalized = t.replace(/\b(this|that) thing\b/, '$1').replace(/\bt[ -]three\b/, 't3');
-  if (HANDOFF_CMD_RE.test(normalized)) return { command: 'handoff', destination: handoffDestinationIn(normalized) };
-  if (/^(reset zoom|actual size|zoom to 100|zoom to 100 percent|100 percent)$/.test(t)) {
-    return { command: 'zoom-reset' };
-  }
-  if (/^(fit board|fit to screen|fit the board|fit|recenter|center the board|show the whole board)$/.test(t)) {
-    return { command: 'fit' };
-  }
-  if (/^(zoom in|zoom closer)$/.test(t)) return { command: 'zoom-in' };
-  if (/^(zoom out|zoom further)$/.test(t)) return { command: 'zoom-out' };
-  const zoomTo = /^(?:zoom (?:in )?(?:to|into|on)|focus on|center on|go to|take me to)\s+(.+)$/.exec(t);
-  if (zoomTo) {
-    const target = zoomTo[1].replace(/^(?:the|a|an)\s+/, '').trim();
-    if (target && !/^(?:fit|board|the board|100|100 percent)$/.test(target)) {
-      return { command: 'zoom-to', target };
-    }
-  }
-  if (/^(select all|select everything)$/.test(t)) return { command: 'select-all' };
-  if (/^(deselect|deselect all|clear selection|cancel selection|select nothing)$/.test(t)) {
-    return { command: 'deselect' };
-  }
-  if (
-    /^(delete|delete that|delete this|delete selected|delete the selection|delete selection|remove selected|remove that|remove this|trash that)$/.test(
-      t,
-    )
-  ) {
-    return { command: 'delete' };
-  }
-  return null;
 }
 
 function deleteFromBoard(board: Board, selected: string[]): { board: Board; items: number; edges: number } {
@@ -1003,13 +886,15 @@ function updateState(state: AppState, action: Action): AppState {
     case 'thought-applied': {
       const doc = state.boards.find((entry) => entry.id === action.boardId);
       if (!doc) return state;
-      const index = doc.transcript.findIndex((entry) => entry.id === action.entryId);
-      if (index < 0) return state;
       const nextBoard = sanitizeBoard(action.board) as StudioBoard | null;
       if (!nextBoard) return state;
-      const transcript = doc.transcript.map((entry, i) =>
-        i === index ? { ...entry, pending: false, changed: action.changed, detail: action.detail } : entry,
-      );
+      const index = doc.transcript.findIndex((entry) => entry.id === action.entryId);
+      // The transcript can be cleared while a thought is running: still apply the board, skip only the transcript update.
+      const transcript = index < 0
+        ? doc.transcript
+        : doc.transcript.map((entry, i) =>
+            i === index ? { ...entry, pending: false, changed: action.changed, detail: action.detail } : entry,
+          );
       if (boardsEqual(doc.board, nextBoard)) {
         return {
           ...state,
@@ -1017,10 +902,12 @@ function updateState(state: AppState, action: Action): AppState {
           lastOutcome: { id: action.entryId, changed: false, error: null },
         };
       }
-      const said = transcript[index];
-      const label = said.source === 'voice' ? `Said “${shortText(said.text)}”` : `Typed “${shortText(said.text)}”`;
+      const said = index < 0 ? undefined : transcript[index];
+      const label = said
+        ? said.source === 'voice' ? `Said “${shortText(said.text)}”` : `Typed “${shortText(said.text)}”`
+        : 'Applied thought';
       const updated: BoardDoc = { ...pushHistory(doc, nextBoard, label, action.at), transcript };
-      if (action.engine === 'nexus' && action.changed) updated.memory = linkDecision(doc, nextBoard, said);
+      if (action.engine === 'nexus' && action.changed && said) updated.memory = linkDecision(doc, nextBoard, said);
       return {
         ...state,
         boards: replaceDoc(state, updated),
@@ -1032,7 +919,8 @@ function updateState(state: AppState, action: Action): AppState {
     case 'thought-failed':
     case 'thought-stopped': {
       const doc = state.boards.find((entry) => entry.id === action.boardId);
-      if (!doc || !doc.transcript.some((entry) => entry.id === action.entryId)) return state;
+      if (!doc) return state;
+      // A cleared transcript entry skips only the transcript update; the outcome is still recorded.
       const transcript = doc.transcript.map((entry) =>
         entry.id === action.entryId
           ? { ...entry, pending: false, changed: false, detail: action.detail }
@@ -1846,7 +1734,7 @@ function App({ initial }: { initial: AppState }) {
   prefsRef.current = prefs;
   const providersRef = useRef({ available, ready });
   providersRef.current = { available, ready };
-  const pendingHandoffRef = useRef<{ destination: HandoffDestination | null } | null>(null);
+  const pendingHandoffRef = useRef<{ destination: HandoffDestination | null; targets?: string[]; transcript?: string[]; boardId?: string } | null>(null);
   const openHandoffNowRef = useRef<(destination?: HandoffDestination) => void>(() => undefined);
   const studioRef = useRef<StudioController | null>(null);
   const focusPanelRef = useRef(true);
@@ -1894,12 +1782,23 @@ function App({ initial }: { initial: AppState }) {
     const pending = pendingHandoffRef.current;
     if (!pending) return;
     pendingHandoffRef.current = null;
+    const current = latestRef.current;
+    if (pending.targets?.length && pending.boardId === current.activeId) {
+      // Resolve the spoken scope now that the earlier thought (for example a grouping) has landed on the board.
+      const doc = activeDocOf(current);
+      const { ids } = resolveSpokenScope(
+        doc?.board ?? { items: [], edges: [] },
+        pending.targets,
+        pending.transcript ?? (doc?.transcript ?? []).map((entry) => entry.text),
+      );
+      dispatch({ type: 'select', ids });
+    }
     openHandoffNowRef.current(pending.destination ?? undefined);
   }, []);
 
   const typingSession = `${activeId}:${prefs.engine}`;
   const previewTyping = ready && available[prefs.engine] && prefs.previewTyping && typingOn === typingSession && !modal && !handoffOpen && !listening && !starting;
-  const typedDraft = previewTyping && typed.trim().length >= 12 && !detectLocalCommand(typed.trim()) ? typed : '';
+  const typedDraft = previewTyping && typed.trim().length >= 12 && !detectLocalCommand(typed.trim(), board.items) ? typed : '';
 
   const studio = useStudio({
     getState: () => latestRef.current,
@@ -1907,7 +1806,7 @@ function App({ initial }: { initial: AppState }) {
     engine: prefs.engine,
     available,
     ready,
-    draft: draft ? (settings.voicePreview && !detectLocalCommand(draft) ? draft : '') : typedDraft,
+    draft: draft ? (settings.voicePreview && !detectLocalCommand(draft, board.items) ? draft : '') : typedDraft,
     previewDelay: draft ? 0 : 650,
     notify,
     onIdle: handleStudioIdle,
@@ -1958,8 +1857,8 @@ function App({ initial }: { initial: AppState }) {
     }
     const groups = clusters.map((cluster, i) => ({
       key: cluster.key,
-      // Named groups ("privacy") show their name; generic ids (g1) keep the numbered label.
-      label: `${/^g\d+(?:-\d+)?$/i.test(cluster.key) ? `Cluster ${i + 1}` : cluster.key.replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase())} · ${cluster.items.length} ${cluster.items.length === 1 ? 'thought' : 'thoughts'}`,
+      // Named groups ("privacy") show their name; generic ids (g1, group-<uuid>) keep the numbered label.
+      label: `${isGenericGroupKey(cluster.key) ? `Cluster ${i + 1}` : cluster.key.replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase())} · ${cluster.items.length} ${cluster.items.length === 1 ? 'thought' : 'thoughts'}`,
       items: cluster.items,
     }));
     if (solo.length > 0) {
@@ -2087,12 +1986,14 @@ function App({ initial }: { initial: AppState }) {
   }, []);
 
   const doUndo = useCallback(() => {
+    pendingCleanup.current = null;
     const current = latestRef.current;
     const currentDoc = current.boards.find((entry) => entry.id === current.activeId) ?? current.boards[0];
     if (currentDoc && currentDoc.past.length > 0) dispatch({ type: 'undo', at: Date.now() });
   }, []);
 
   const doRedo = useCallback(() => {
+    pendingCleanup.current = null;
     const current = latestRef.current;
     const currentDoc = current.boards.find((entry) => entry.id === current.activeId) ?? current.boards[0];
     if (currentDoc && currentDoc.future.length > 0) dispatch({ type: 'redo', at: Date.now() });
@@ -2176,9 +2077,10 @@ function App({ initial }: { initial: AppState }) {
   openHandoffNowRef.current = openHandoffNow;
 
   const openHandoff = useCallback(
-    (destination?: HandoffDestination) => {
+    (destination?: HandoffDestination, targets?: string[], transcript?: string[]) => {
       if (studioRef.current?.isBusy()) {
-        pendingHandoffRef.current = { destination: destination ?? null };
+        // Keep the spoken targets and transcript lines: the board is still changing, so resolve the scope when idle.
+        pendingHandoffRef.current = { destination: destination ?? null, targets, transcript, boardId: latestRef.current.activeId };
         stopListening();
         dispatch({
           type: 'notice',
@@ -2224,7 +2126,7 @@ function App({ initial }: { initial: AppState }) {
     (rawText: string, source: Source) => {
       const text = rawText.replace(/\s+/g, ' ').trim();
       if (!text) return;
-      const match = detectLocalCommand(text);
+      const match = detectLocalCommand(text, activeDocOf(latestRef.current)?.board.items ?? []);
       if (match) {
         const { command, destination, target } = match;
         if (command === 'cleanup') {
@@ -2235,6 +2137,10 @@ function App({ initial }: { initial: AppState }) {
             return;
           }
           requestAnimationFrame(fitBoard);
+        }
+        if (command === 'undo' || command === 'redo' || command === 'delete') {
+          // A queued voice cleanup belongs to the board as it was before this edit; don't replay it afterwards.
+          pendingCleanup.current = null;
         }
         if (
           command === 'undo' ||
@@ -2251,25 +2157,31 @@ function App({ initial }: { initial: AppState }) {
           detail = 'Stopped listening';
         } else if (command === 'handoff') {
           const waiting = studioRef.current?.isBusy() === true;
+          const targets = target ? target.split('\u001f') : [];
           let scoped = '';
-          if (target) {
+          if (waiting) {
+            // The board is still changing (for example a grouping in flight): resolve the targets once it settles.
             const doc = activeDocOf(latestRef.current);
-            const { ids, missing } = resolveSpokenScope(doc?.board ?? { items: [], edges: [] }, target.split('\u001f'),
-              (doc?.transcript ?? []).map((entry) => entry.text));
-            dispatch({ type: 'select', ids });
-            if (ids.length) {
-              scoped = ` with ${ids.length} selected ${ids.length === 1 ? 'thought' : 'thoughts'}`;
+            openHandoff(destination, targets, (doc?.transcript ?? []).map((entry) => entry.text));
+            detail = 'Handoff review will open when Spoke finishes thinking';
+          } else {
+            if (targets.length) {
+              const doc = activeDocOf(latestRef.current);
+              const { ids, missing } = resolveSpokenScope(doc?.board ?? { items: [], edges: [] }, targets,
+                (doc?.transcript ?? []).map((entry) => entry.text));
+              dispatch({ type: 'select', ids });
+              if (ids.length) {
+                scoped = ` with ${ids.length} selected ${ids.length === 1 ? 'thought' : 'thoughts'}`;
+              }
+              if (missing.length) {
+                scoped += `${ids.length ? '; ' : ' for the whole board; '}couldn’t find ${missing.map((entry) => `“${shortText(entry, 30)}”`).join(', ')}`;
+              }
             }
-            if (missing.length) {
-              scoped += `${ids.length ? '; ' : ' for the whole board; '}couldn’t find ${missing.map((entry) => `“${shortText(entry, 30)}”`).join(', ')}`;
-            }
-          }
-          openHandoff(destination);
-          detail = (waiting
-            ? 'Handoff review will open when Spoke finishes thinking'
-            : destination
+            openHandoff(destination);
+            detail = (destination
               ? `Handoff review opened for ${HANDOFF_DEST_LABELS[destination]}`
               : 'Handoff review opened') + scoped;
+          }
         } else if (command === 'zoom-to') {
           const current = latestRef.current;
           const currentDoc =
@@ -2439,8 +2351,9 @@ function App({ initial }: { initial: AppState }) {
         if (!result) continue;
         const alternative = result[0];
         const original = alternative?.transcript ?? '';
-        const corrected = detectLocalCommand(original) ? original : correct(original);
-        const text = corrected !== original && detectLocalCommand(corrected) ? original : corrected;
+        const commandItems = activeDocOf(latestRef.current)?.board.items ?? [];
+        const corrected = detectLocalCommand(original, commandItems) ? original : correct(original);
+        const text = corrected !== original && detectLocalCommand(corrected, commandItems) ? original : corrected;
         if (result.isFinal) {
           if (finalized.has(i)) continue;
           finalized.add(i);
@@ -2801,6 +2714,8 @@ function App({ initial }: { initial: AppState }) {
   };
 
   const handleSwitchBoard = (id: string) => {
+    // Clicking the board that is already open must not interrupt the studio or stop the microphone.
+    if (id === latestRef.current.activeId) return;
     studioRef.current?.interrupt(true);
     stopListening();
     dispatch({ type: 'switch-board', id });

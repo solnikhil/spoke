@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { localDraft } from './localDraft.ts';
 import type { Board, Item } from './model.ts';
-import { modeGuidance, modePrompt, thinkingQuestions, type ThinkingMode } from './thinkingModes.ts';
+import { inferIntent, modeGuidance, modePrompt, thinkingQuestions, type ThinkingMode } from './thinkingModes.ts';
 
 const modes: ThinkingMode[] = ['brainstorm', 'challenge', 'architect', 'design', 'build'];
 
@@ -17,6 +17,24 @@ const board: Board = {
   ],
   edges: [],
 };
+
+test('design requests with a named subject still route to design', () => {
+  for (const request of [
+    'design a login screen',
+    'design a login page',
+    'design the checkout interface',
+    'Design an onboarding flow',
+    'design the dashboard layout',
+    'design a profile view',
+    'design a screen',
+    'wireframe the checkout page',
+  ]) {
+    assert.equal(inferIntent(request), 'design', request);
+  }
+  for (const request of ['design a pricing model', 'designing the schema', 'describe the login screen']) {
+    assert.equal(inferIntent(request), 'listen', request);
+  }
+});
 
 test('listen captures the original request without initiating a conversation', () => {
   assert.deepEqual(thinkingQuestions(board, 'listen'), []);

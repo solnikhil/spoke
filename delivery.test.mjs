@@ -134,6 +134,20 @@ const DEFERRED_TOOLS = [
 ];
 
 const events = [];
+let humanCookie = '';
+const mockRoutes = {
+  '/t3': { serverName: 't3', mode: 'direct', oauth: false },
+  '/generic': { serverName: 'generic', mode: 'direct', oauth: false },
+  '/t3-deferred': { serverName: 't3', mode: 'deferred', oauth: false },
+  '/t3-deferred-noschema': { serverName: 't3', mode: 'noschema', oauth: false },
+  '/t3-oauth': { serverName: 't3', mode: 'direct', oauth: true },
+  '/t3-session': { serverName: 't3', mode: 'direct', oauth: false, sessionAware: true, sessionCounter: 0, session: '', active: new Set() },
+  '/t3-link': { serverName: 't3', mode: 'direct', oauth: false, link: 't3-thread://v2/threads/thread_abc-123' },
+  '/t3-link-double': { serverName: 't3', mode: 'direct', oauth: false, link: 't3-thread://v2/threads//abc' },
+  '/t3-link-query': { serverName: 't3', mode: 'direct', oauth: false, link: 't3-thread://v2/threads/abc?x=1' },
+  '/t3-link-host': { serverName: 't3', mode: 'direct', oauth: false, link: 't3-thread://evil/threads/abc' },
+  '/t3-link-scheme': { serverName: 't3', mode: 'direct', oauth: false, link: 'javascript:alert(1)' },
+};
 let mockBase = '';
 let mockServer;
 let fixtureDir;
@@ -143,7 +157,7 @@ let base;
 let t3Id;
 let otherId;
 
-function recordToolCall(serverName, name, args) {
+function recordToolCall(serverName, name, args, link) {
   if (serverName === 't3' && name === 't3_attachment_prepare_upload') {
     const attachmentId = `att_${events.filter((event) => event.type === 'prepare').length + 1}`;
     const uploadUrl = `${mockBase}/uploads/${attachmentId}`;
@@ -152,7 +166,9 @@ function recordToolCall(serverName, name, args) {
   }
   if (serverName === 't3' && name === 't3_thread_launch') {
     events.push({ type: 'launch', args });
-    return { ok: true, threadId: `thread_${events.filter((event) => event.type === 'launch').length}`, status: 'launched' };
+    const payload = { ok: true, threadId: `thread_${events.filter((event) => event.type === 'launch').length}`, status: 'launched' };
+    if (link) payload.url = link;
+    return payload;
   }
   if (serverName === 'generic' && name === 'receive_handoff') {
     events.push({ type: 'receive', args });
@@ -169,7 +185,7 @@ function toolResult(id, payload) {
   };
 }
 
-function rpcResponse(message, serverName, mode = 'direct') {
+function rpcResponse(message, serverName, mode = 'direct', link) {
   const { id, method, params } = message;
   if (method === 'initialize') {
     return {
@@ -203,14 +219,14 @@ function rpcResponse(message, serverName, mode = 'direct') {
         if (!TOOLS[serverName].some((tool) => tool.name === innerName)) {
           return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${innerName}` } };
         }
-        return toolResult(id, recordToolCall(serverName, innerName, params?.arguments?.arguments ?? {}));
+        return toolResult(id, recordToolCall(serverName, innerName, params?.arguments?.arguments ?? {}, link));
       }
       return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${name}` } };
     }
     if (!TOOLS[serverName].some((tool) => tool.name === name)) {
       return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${name}` } };
     }
-    return toolResult(id, recordToolCall(serverName, name, params?.arguments ?? {}));
+    return toolResult(id, recordToolCall(serverName, name, params?.arguments ?? {}, link));
   }
   return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };
 }
@@ -227,8 +243,9 @@ function readRaw(req) {
 function startMock() {
   const httpServer = createHttpServer((req, res) => {
     void (async () => {
-      const send = (status, body) => {
+      const send = (status, body, headers = {}) => {
         res.statusCode = status;
+        for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
         if (body === undefined) {
           res.end();
           return;
@@ -238,6 +255,11 @@ function startMock() {
       };
       try {
         const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+        if (pathname === '/restart-t3-session' && req.method === 'POST') {
+          mockRoutes['/t3-session'].active.clear();
+          send(200, { ok: true });
+          return;
+        }
         if (pathname === '/.well-known/oauth-protected-resource' || pathname === '/.well-known/oauth-protected-resource/t3-oauth') {
           send(200, {
             resource: `${mockBase}/t3-oauth`,
@@ -280,18 +302,7 @@ function startMock() {
           }
           return;
         }
-        const route =
-          pathname === '/t3'
-            ? { serverName: 't3', mode: 'direct', oauth: false }
-            : pathname === '/generic'
-              ? { serverName: 'generic', mode: 'direct', oauth: false }
-              : pathname === '/t3-deferred'
-                ? { serverName: 't3', mode: 'deferred', oauth: false }
-                : pathname === '/t3-deferred-noschema'
-                  ? { serverName: 't3', mode: 'noschema', oauth: false }
-                  : pathname === '/t3-oauth'
-                    ? { serverName: 't3', mode: 'direct', oauth: true }
-                    : null;
+        const route = mockRoutes[pathname] ?? null;
         if (route) {
           if (req.method !== 'POST') {
             res.setHeader('Allow', 'POST');
@@ -311,15 +322,28 @@ function startMock() {
             return;
           }
           const messages = Array.isArray(parsed) ? parsed : [parsed];
+          const extraHeaders = {};
+          if (route.sessionAware) {
+            const initialize = messages.find((message) => message && message.method === 'initialize');
+            if (initialize) {
+              route.session = `sess-${(route.sessionCounter += 1)}`;
+              route.active.add(route.session);
+              extraHeaders['mcp-session-id'] = route.session;
+            } else if (typeof req.headers['mcp-session-id'] !== 'string' || !route.active.has(req.headers['mcp-session-id'])) {
+              events.push({ type: 'session-rejected' });
+              send(404, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Session not found' } });
+              return;
+            }
+          }
           const responses = messages
             .filter((message) => message && typeof message === 'object' && message.id !== undefined && message.id !== null)
-            .map((message) => rpcResponse(message, route.serverName, route.mode))
+            .map((message) => rpcResponse(message, route.serverName, route.mode, route.link))
             .filter((response) => response !== null);
           if (responses.length === 0) {
-            send(202);
+            send(202, undefined, extraHeaders);
             return;
           }
-          send(200, Array.isArray(parsed) ? responses : responses[0]);
+          send(200, Array.isArray(parsed) ? responses : responses[0], extraHeaders);
           return;
         }
         const upload = /^\/uploads\/([^/]+)$/.exec(pathname);
@@ -364,7 +388,12 @@ function findKey(value, pattern) {
 function postJson(urlPath, payload) {
   return fetch(`${base}${urlPath}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: base, 'x-spoke-handoff': '1' },
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: base,
+      'x-spoke-handoff': '1',
+      ...(humanCookie ? { Cookie: humanCookie } : {}),
+    },
     body: JSON.stringify(payload),
   });
 }
@@ -448,6 +477,10 @@ before(async () => {
   const address = server.httpServer.address();
   assert.ok(address && typeof address === 'object' && address.port > 0);
   base = `http://127.0.0.1:${address.port}`;
+  // Publishing and revoking are reserved for the human browser session, which receives its
+  // cookie from the app shell. Tests act as that reviewer.
+  const shell = await fetch(`${base}/`);
+  humanCookie = (shell.headers.get('set-cookie') ?? '').split(';')[0];
 
   const first = await postJson(HANDOFFS, t3Payload);
   assert.equal(first.status, 201);
@@ -660,6 +693,76 @@ test('deferred connection verifies tool_search exposes required tools with schem
     process.env.SPOKE_T3_MCP_URL = `${mockBase}/t3-deferred-noschema`;
     const refused = await direct({ action: 'connect', destination: 't3' });
     assert.equal(refused.body.status, 'unavailable');
+  } finally {
+    process.env.SPOKE_T3_MCP_URL = normalUrl;
+  }
+});
+
+test('rechecking a destination whose session went stale reconnects instead of reporting unavailable forever', async () => {
+  const normalUrl = process.env.SPOKE_T3_MCP_URL;
+  process.env.SPOKE_T3_MCP_URL = `${mockBase}/t3-session`;
+  try {
+    const first = await direct({ action: 'connect', destination: 't3' });
+    assert.equal(first.body.status, 'ready');
+    const stale = mockRoutes['/t3-session'].session;
+    assert.ok(stale);
+    // Simulate T3 Code restarting: the mock forgets the session it handed out.
+    const restart = await fetch(`${mockBase}/restart-t3-session`, { method: 'POST' });
+    assert.equal(restart.status, 200);
+    const beforeRecheck = events.length;
+    const recheck = await direct({ action: 'connect', destination: 't3' });
+    assert.equal(recheck.body.status, 'ready');
+    assert.notEqual(mockRoutes['/t3-session'].session, stale);
+    // The stale transport was actually rejected before the reconnect succeeded.
+    assert.ok(events.slice(beforeRecheck).some((event) => event.type === 'session-rejected'));
+    const again = await direct({ action: 'connect', destination: 't3' });
+    assert.equal(again.body.status, 'ready');
+    const id = await publish({
+      ...t3Payload,
+      title: 'Synthetic reconnect handoff',
+      brief: 'Reconnect brief.\nSecond line stays exact.',
+      image: { base64: `data:image/png;base64,${makePng(2, 2, 11).toString('base64')}` },
+    });
+    const sent = await direct({ action: 'send', destination: 't3', id, approved: true });
+    assert.equal(sent.http, 200);
+    assert.equal(sent.body.status, 'accepted');
+  } finally {
+    process.env.SPOKE_T3_MCP_URL = normalUrl;
+  }
+});
+
+test('t3-thread://v2 links are kept as the receipt link and unsafe links are dropped', async () => {
+  const normalUrl = process.env.SPOKE_T3_MCP_URL;
+  try {
+    process.env.SPOKE_T3_MCP_URL = `${mockBase}/t3-link`;
+    assert.equal((await direct({ action: 'connect', destination: 't3' })).body.status, 'ready');
+    const linkedId = await publish({
+      ...t3Payload,
+      title: 'Synthetic linked handoff',
+      brief: 'Linked brief.\nSecond line stays exact.',
+      image: { base64: `data:image/png;base64,${makePng(2, 2, 21).toString('base64')}` },
+    });
+    const linked = await direct({ action: 'send', destination: 't3', id: linkedId, approved: true });
+    assert.equal(linked.http, 200);
+    assert.equal(linked.body.status, 'accepted');
+    assert.equal(linked.body.link, 't3-thread://v2/threads/thread_abc-123');
+
+    let seed = 30;
+    for (const route of ['/t3-link-double', '/t3-link-query', '/t3-link-host', '/t3-link-scheme']) {
+      seed += 1;
+      process.env.SPOKE_T3_MCP_URL = `${mockBase}${route}`;
+      assert.equal((await direct({ action: 'connect', destination: 't3' })).body.status, 'ready');
+      const id = await publish({
+        ...t3Payload,
+        title: `Synthetic unlinked handoff ${seed}`,
+        brief: `Unlinked brief ${seed}.\nSecond line stays exact.`,
+        image: { base64: `data:image/png;base64,${makePng(2, 2, seed).toString('base64')}` },
+      });
+      const sent = await direct({ action: 'send', destination: 't3', id, approved: true });
+      assert.equal(sent.http, 200);
+      assert.equal(sent.body.status, 'accepted');
+      assert.equal(sent.body.link, undefined, `${route} must not be kept as a receipt link`);
+    }
   } finally {
     process.env.SPOKE_T3_MCP_URL = normalUrl;
   }

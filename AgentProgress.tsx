@@ -141,7 +141,7 @@ export function AgentProgress({ snapshot, boardId, board, focusItem }: {
 
       <section className="agent-verification" aria-label="Human verification">
         <h4>Human verification</h4>
-        <p className="agent-verification-note">Only you can verify. Agent reports and evidence above never count as verification.</p>
+        <p className="agent-verification-note">Agents can only report claims. Verifying is your action in Spoke; agent reports and evidence above never count as verification.</p>
         {verifyError ? <p role="alert">Verification not saved. Check that the snapshot is still active.</p> : null}
         {scope.length === 0 ? <p>No in-scope items to verify.</p> : <ul className="agent-verification-list">
           {scope.map(id => {

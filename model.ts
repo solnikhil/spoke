@@ -179,11 +179,20 @@ function colorFor(kind: string, status: string): string {
   return COLORS[kind] ?? COLORS.note;
 }
 
+const ABBREV_PERIOD = "\u0001";
+
+function protectAbbreviations(speech: string): string {
+  return speech
+    .replace(/\b(?:e\.g\.|i\.e\.|etc\.|vs\.|U\.S\.|U\.K\.|Dr\.|Mr\.|Mrs\.|Ms\.|Prof\.|St\.|Jr\.|Sr\.)/gi, (m) => m.replace(/\./g, ABBREV_PERIOD))
+    .replace(/\b[A-Z]\./g, (m) => m.replace(/\./g, ABBREV_PERIOD));
+}
+
 function splitClauses(speech: string): string[] {
   const out: string[] = [];
-  const sentences = speech.replace(/\r/g, "\n")
-    .replace(/\b(go back to the [\w -]{1,64})[.]\s+(?=(?:replace|swap)\b)/gi, "$1 ")
-    .split(/\n+|(?<=[.!?;])\s+/);
+  const sentences = protectAbbreviations(speech.replace(/\r/g, "\n")
+    .replace(/\b(go back to the [\w -]{1,64})[.]\s+(?=(?:replace|swap)\b)/gi, "$1 "))
+    .split(/\n+|(?<=[.!?;])\s+/)
+    .map((sentence) => sentence.replace(new RegExp(ABBREV_PERIOD, "g"), "."));
   for (const [index, rawSentence] of sentences.entries()) {
     const sentence = rawSentence.trim().replace(/^(?:yeah|yes|yep),?\s+(?:actually|um+|uh+)[.!?]*$/i, "");
     if (!sentence || unresolvedChoice(sentence) || pastExperience(sentence)) continue;
@@ -502,7 +511,7 @@ function deferClean(text: string): string {
 }
 
 function handleDefer(ctx: Ctx, rest: string, fromCommand: boolean): boolean {
-  const text = fromCommand ? cleanName(rest) : deferClean(rest);
+  const text = deferClean(fromCommand ? cleanName(rest) : rest);
   if (!text || DEMON.test(text) || contentTokens(text).length === 0) {
     const t = targetItems(ctx);
     if (!t.length) return false;
@@ -595,7 +604,7 @@ function handleConnect(ctx: Ctx, fromName: string, toName: string, label?: strin
   if (a === "new" && b === "new" && norm(fromName) === norm(toName)) return false;
   let from: Item;
   if (a === "new") {
-    from = addItem(ctx, fromName, "accepted", { anchor: b as Item, side: "before" });
+    from = addItem(ctx, fromName, "accepted");
   } else {
     from = a;
   }
@@ -695,8 +704,8 @@ function resolveRestatement(ctx: Ctx, text: string, status: string, kind: string
 function reviseField(ctx: Ctx, rest: string): boolean {
   const change = /^(?:(?:on (?:that|this|the)|go back to the) ([\w -]{1,64}?) (?:and )?)?(?:swap|replace) ([\w -]{1,64}?) (?:for|with) ([\w -]{1,64})$/i.exec(rest);
   if (!change) return false;
-  const candidates = ctx.selected.length ? selectedItems(ctx) : ctx.items;
   const subject = contentTokens(change[1] ?? "").filter(word => !["earlier", "detail", "field"].includes(word));
+  const candidates = subject.length ? ctx.items : ctx.selected.length ? selectedItems(ctx) : ctx.items;
   const matches = candidates.flatMap(item => {
     const list = fieldList(item.text);
     if (!list || retiredStatus(item.status)) return [];
@@ -796,12 +805,16 @@ function processClause(ctx: Ctx, clauseRaw: string): void {
       norm(item.text.replace(/^(?:maybe|perhaps|possibly)\s+(?:by |via )?/i, "")) === old);
     if (matches.length === 1) {
       const target = matches[0];
-      target.text = cap(replacement[1]);
-      target.kind = inferKind(target.text, isQuestion);
-      target.status = statusFromText(target.text, isQuestion);
-      target.color = colorFor(target.kind, target.status);
-      ctx.lastTouched = target.id;
-      ctx.changed = true;
+      const text = cap(replacement[1]);
+      if (target.text !== text) {
+        target.text = text;
+        if (target.kind !== "decision") target.kind = inferKind(text, isQuestion);
+        // A decisive "use X instead" settles a tentative option, but never downgrades a settled one.
+        if (target.status === "open" || target.status === "proposed") target.status = statusFromText(text, isQuestion);
+        target.color = colorFor(target.kind, target.status);
+        ctx.lastTouched = target.id;
+        ctx.changed = true;
+      }
       return;
     }
   }
@@ -888,6 +901,7 @@ function processClause(ctx: Ctx, clauseRaw: string): void {
     if (target) {
       if (sameSubject(target.text, rest)) {
         target.text = cap(text);
+        target.kind = kind;
         target.status = status;
         target.color = colorFor(target.kind, status);
         ctx.changed = true;

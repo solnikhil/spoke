@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { globSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -31,6 +31,8 @@ export function scanText(text, env = process.env) {
   return findings;
 }
 
+const GLOB = /[*?[\]{}]/;
+
 export function scanPaths(paths, env = process.env, base = process.cwd()) {
   const results = [];
   const visit = path => {
@@ -44,19 +46,36 @@ export function scanPaths(paths, env = process.env, base = process.cwd()) {
       for (const name of readdirSync(path)) visit(join(path, name));
       return;
     }
-    if (!info.isFile() || info.size > MAX_FILE_BYTES) return;
+    if (!info.isFile()) return;
+    if (info.size > MAX_FILE_BYTES) {
+      // Fail closed: an unscannable file must not pass silently.
+      results.push({ file: relative(base, path), findings: [{ rule: 'file-too-large', line: 0 }] });
+      return;
+    }
     const buffer = readFileSync(path);
     if (buffer.subarray(0, 8192).includes(0)) return;
     const findings = scanText(buffer.toString('utf8'), env);
     if (findings.length) results.push({ file: relative(base, path), findings });
   };
-  for (const path of paths) visit(resolve(path));
+  for (const path of paths) {
+    if (GLOB.test(path)) {
+      let matches = [];
+      try {
+        matches = globSync(path, { cwd: base });
+      } catch {
+        matches = [];
+      }
+      for (const match of matches.sort()) visit(resolve(base, match));
+    } else {
+      visit(resolve(base, path));
+    }
+  }
   return results;
 }
 
 function main(argv) {
   if (argv.length === 0) {
-    console.error('Usage: node ci/privacy.mjs <path...>');
+    console.error('Usage: node ci/privacy.mjs <path-or-glob...>');
     process.exit(2);
   }
   const results = scanPaths(argv);

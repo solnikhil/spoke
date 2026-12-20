@@ -4,7 +4,7 @@ import test from 'node:test';
 import { gatherGroups, presentCapture } from './capture.ts';
 import { parseSpokenHandoff, resolveSpokenScope } from './handoffScope.ts';
 import { scope, type Board, type Item } from './model.ts';
-import { applyStudioPlan, capturePlan, emptyInsight, type StudioPlan, type StudioRequest } from './studio.ts';
+import { applyStudioPlan, capturePlan, emptyInsight, isAgentHandoff, type StudioPlan, type StudioRequest } from './studio.ts';
 import { displayItem } from './visual.ts';
 import { revisedWords } from './speechDraft.ts';
 
@@ -219,6 +219,64 @@ test('a grouping command that groups nothing explains why', () => {
   assert.match(none.insight.answer ?? '', /privacy/);
   const done = capturePlan(request('Group all the privacy stuff together.'), plan([{ op: 'group', ids: ['home'], name: 'Privacy' }]));
   assert.equal(done.insight.answer, undefined);
+});
+
+test('a grouping command survives spoken fillers and punctuation', () => {
+  const before: Board = { items: [item('a', 'Login screen', { x: 0, y: 0 }), item('b', 'Password reset', { x: 0, y: 80 })], edges: [] };
+  for (const speech of ['Okay, group these', 'Alright, group these', 'Right, group these', 'Yeah, group these', 'Okay, so group these']) {
+    const kept = capturePlan(request(speech, before), plan([{ op: 'group', ids: ['a', 'b'], name: 'Login' }]));
+    assert.equal(kept.patches.filter(patch => patch.op === 'group').length, 1, speech);
+  }
+  const named = capturePlan(request('So, group the login stuff together', before), plan([{ op: 'group', ids: ['a', 'b'] }]));
+  const group = named.patches.find(patch => patch.op === 'group');
+  assert.deepEqual(group && group.op === 'group' ? [group.ids, group.name] : null, [['a', 'b'], 'login']);
+  const statement = capturePlan(request('Users can group saved cards into collections.', before), plan([{ op: 'group', ids: ['a', 'b'] }]));
+  assert.equal(statement.patches.some(patch => patch.op === 'group'), false);
+});
+
+test('handoff commands with a trailing please are treated as commands, not lost', () => {
+  const text = 'Send the flow to t3 code please.';
+  assert.equal(parseSpokenHandoff(text) !== null, true);
+  assert.equal(isAgentHandoff(text), true);
+  assert.equal(isAgentHandoff('Send this to T3 Code'), true);
+  assert.equal(isAgentHandoff('Users can send this to codex'), false);
+  assert.equal(isAgentHandoff('The app should send reminders to borrowers'), false);
+  const kept = capturePlan(request(text), plan([{ op: 'add', text: 'Handoff to T3 Code: send the flow', kind: 'note', ref: 'n1' }]));
+  assert.deepEqual(kept.patches, []);
+  assert.deepEqual(kept.layout, []);
+});
+
+test('an architecture chain keeps layout rows for existing items it names', () => {
+  const before: Board = { items: [item('w', 'Web app'), item('a', 'API'), item('x', 'Unrelated note')], edges: [] };
+  const planned = plan([
+    { op: 'add', text: 'Database', kind: 'feature', ref: 'n1' },
+    { op: 'connect', from: 'w', to: 'a' },
+    { op: 'connect', from: 'a', to: 'n1' },
+  ], [
+    { id: 'w', x: 100, y: 0 }, { id: 'a', x: 400, y: 0 }, { id: 'n1', x: 700, y: 0 }, { id: 'x', x: 50, y: 50 },
+  ]);
+  const result = capturePlan({ ...request('architecture: Web app -> API -> Database', before), mode: 'architect' }, planned);
+  assert.deepEqual(result.patches.filter(patch => patch.op === 'add').map(patch => patch.text), ['Database']);
+  assert.equal(result.patches.filter(patch => patch.op === 'connect').length, 2);
+  assert.deepEqual(result.layout.map(row => row.id), ['w', 'a', 'n1']);
+});
+
+test('a comma list continuing a flow named in the previous turn keeps its sequence links', () => {
+  const heading: Board = { items: [item('h', 'Game day flow', { kind: 'goal' })], edges: [] };
+  const said = plan([
+    { op: 'add', text: 'Manager posts the game', kind: 'action', ref: 'a' },
+    { op: 'add', text: 'Families mark if they can drive', kind: 'action', ref: 'b' },
+    { op: 'add', text: 'App builds the car list', kind: 'action', ref: 'c' },
+    { op: 'connect', from: 'a', to: 'b', label: 'then' },
+    { op: 'connect', from: 'b', to: 'c', label: 'then' },
+  ]);
+  const text = 'Manager posts the game, families mark if they can drive, app builds the car list.';
+  const withContext = capturePlan(request(text, heading, ['User: Now the game day flow.']), said);
+  assert.deepEqual(withContext.patches.filter(patch => patch.op === 'connect').map(patch => patch.label), ['then', 'then']);
+  const withoutContext = capturePlan(request(text, heading), said);
+  assert.equal(withoutContext.patches.filter(patch => patch.op === 'connect').length, 2);
+  const unrelated = capturePlan(request(text, { items: [item('g', 'Teachers assign quizzes')], edges: [] }), said);
+  assert.equal(unrelated.patches.filter(patch => patch.op === 'connect').length, 0);
 });
 
 test('a flow named only in speech resolves through the sentence that built it', () => {

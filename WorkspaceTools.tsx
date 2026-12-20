@@ -113,7 +113,19 @@ export function Structure({ board, selected, apply, select }: {
   const members = board.items.filter(item => selected.includes(item.id));
   const [name, setName] = useState('');
   const item = members.length === 1 ? members[0] : null;
-  const [fields, setFields] = useState(item?.visual?.lines?.join('\n') ?? '');
+  const itemId = item?.id ?? '';
+  const linesText = item?.visual?.lines?.join('\n') ?? '';
+  const [fields, setFields] = useState(linesText);
+  const [edited, setEdited] = useState(false);
+  const [synced, setSynced] = useState({ id: itemId, lines: linesText });
+  if (synced.id !== itemId || synced.lines !== linesText) {
+    const sameItem = synced.id === itemId;
+    setSynced({ id: itemId, lines: linesText });
+    if (!sameItem || !edited) {
+      setFields(linesText);
+      setEdited(false);
+    }
+  }
   const frames = new Map(members.flatMap(member => member.frames?.map(frame => [frame.id, frame] as const) ?? []));
   const ids = new Set(selected);
   for (const member of board.items) if (member.frames?.some(frame => frames.has(frame.id))) ids.add(member.id);
@@ -121,11 +133,13 @@ export function Structure({ board, selected, apply, select }: {
   return <div className="workspace-search">
     {item?.visual && ['screen', 'table', 'terminal', 'database'].includes(item.visual.shape) && <>
       <label htmlFor="wire-fields">Fields and controls, one per line</label>
-      <textarea id="wire-fields" rows={6} maxLength={3000} value={fields} onChange={event => setFields(event.target.value)} />
+      <textarea id="wire-fields" rows={6} maxLength={3000} value={fields} onChange={event => { setFields(event.target.value); setEdited(true); }} />
       <button className="btn btn-secondary" disabled={lineItems.length > 100} onClick={() => {
         apply({ ...board, items: board.items.map(current => current === item && current.visual ? {
           ...current, h: Math.max(current.h, 96 + lineItems.length * 38), visual: { ...current.visual, lines: lineItems },
         } : current) });
+        setFields(lineItems.join('\n'));
+        setEdited(false);
       }}>Update fields</button>
     </>}
     {Array.from(frames.values()).map(frame => <div className="frame-row" key={frame.id}>

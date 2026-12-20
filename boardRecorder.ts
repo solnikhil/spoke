@@ -220,9 +220,14 @@ export function useBoardRecorder(scene: Scene, warn: (kind: 'error', text: strin
   }, [scene.activeId, scene.board, scene.busy, scene.preview, scene.outcome]);
   useEffect(() => {
     const end = () => current.current?.finish('Page closed');
+    const hide = () => {
+      if (document.visibilityState === 'hidden') current.current?.finish('Page hidden');
+    };
     window.addEventListener('pagehide', end);
+    document.addEventListener('visibilitychange', hide);
     return () => {
       window.removeEventListener('pagehide', end);
+      document.removeEventListener('visibilitychange', hide);
       end();
     };
   }, []);

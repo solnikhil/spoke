@@ -51,6 +51,14 @@ export class InMemoryOAuthProvider implements OAuthClientProvider {
 
   saveTokens(tokens: OAuthTokens): void {
     this.currentTokens = tokens;
+    if (this.verifier !== undefined) {
+      // Tokens saved while a PKCE verifier is pending come from an authorization-code exchange.
+      // State, verifier and authorization URL are single-use, so clear them to stop a refreshed
+      // callback tab from replaying a spent code.
+      this.stateValue = undefined;
+      this.verifier = undefined;
+      this.authorizationUrl = undefined;
+    }
   }
 
   accessToken(): string | undefined {
@@ -70,9 +78,19 @@ export class InMemoryOAuthProvider implements OAuthClientProvider {
     return this.verifier;
   }
 
-  invalidateCredentials(): void {
-    this.registered = undefined;
-    this.currentTokens = undefined;
-    this.verifier = undefined;
+  invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery' = 'all'): void {
+    if (scope === 'all') {
+      this.registered = undefined;
+      this.currentTokens = undefined;
+      this.verifier = undefined;
+      this.stateValue = undefined;
+      this.authorizationUrl = undefined;
+    } else if (scope === 'client') {
+      this.registered = undefined;
+    } else if (scope === 'tokens') {
+      this.currentTokens = undefined;
+    } else if (scope === 'verifier') {
+      this.verifier = undefined;
+    }
   }
 }

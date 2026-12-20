@@ -134,6 +134,80 @@ test('explicit groups, drawings and labels are preserved without overlap', () =>
   assert.equal(tidyBoard(result), result)
 })
 
+test('circled notes and framed cards move as units', () => {
+  const frame = { id: 'arch', name: 'Architecture' }
+  const input: Board = {
+    items: [
+      item('a', 'Alpha one', 0, 0, { enclosure: 'ring' }),
+      item('b', 'Beta two', 900, 700, { enclosure: 'ring' }),
+      item('c', 'Gamma three', 40, 600, { frames: [frame] }),
+      item('d', 'Delta four', 700, 20, { frames: [frame] }),
+      item('x', 'Zeta five', 300, 300),
+      item('y', 'Eta six', 500, 400),
+      item('z', 'Theta seven', 100, 100),
+    ],
+    edges: [],
+  }
+  const result = tidyBoard(input)
+  const byId = new Map(result.items.map(i => [i.id, i]))
+  const a = byId.get('a')!, b = byId.get('b')!, c = byId.get('c')!, d = byId.get('d')!
+  // members keep their relative layout instead of drifting apart
+  assert.equal(b.x - a.x, 900)
+  assert.equal(b.y - a.y, 700)
+  assert.equal(d.x - c.x, 660)
+  assert.equal(d.y - c.y, -580)
+  // no stranger sits inside the ring or the architecture frame
+  const ring = {
+    x: Math.min(a.x, b.x) - 9,
+    y: Math.min(a.y, b.y) - 9,
+    w: Math.abs(b.x - a.x) + a.w + 18,
+    h: Math.abs(b.y - a.y) + a.h + 18,
+  }
+  const framed = {
+    x: Math.min(c.x, d.x) - 16,
+    y: Math.min(c.y, d.y) - 48,
+    w: Math.abs(d.x - c.x) + c.w + 32,
+    h: Math.abs(d.y - c.y) + c.h + 64,
+  }
+  const inside = (s: Item, r: { x: number; y: number; w: number; h: number }) =>
+    s.x < r.x + r.w && r.x < s.x + s.w && s.y < r.y + r.h && r.y < s.y + s.h
+  for (const id of ['c', 'd', 'x', 'y', 'z']) assert.ok(!inside(byId.get(id)!, ring), `${id} inside ring`)
+  for (const id of ['a', 'b', 'x', 'y', 'z']) assert.ok(!inside(byId.get(id)!, framed), `${id} inside frame`)
+  assertNoOverlaps(result)
+  assert.equal(tidyBoard(result), result)
+})
+
+test('groups, circles and frames containing fixed items stay put', () => {
+  const frame = { id: 'arch', name: 'Architecture' }
+  const pinnedItems: Item[] = [
+    item('cap', 'Pair title', 500, 500, { kind: 'text', w: 120, h: 40, group: 'pair' }),
+    item('g1', 'Goal one', 500, 560, { group: 'pair' }),
+    item('g2', 'Goal two', 720, 560, { group: 'pair' }),
+    item('rt', 'Circled caption', 0, 0, { kind: 'text', w: 100, h: 30, enclosure: 'circle' }),
+    item('r1', 'Circled one', 0, 60, { enclosure: 'circle' }),
+    item('ft', 'Frame label', 0, 800, { kind: 'text', w: 100, h: 30, frames: [frame] }),
+    item('f1', 'Boxed one', 0, 860, { frames: [frame] }),
+  ]
+  const input: Board = {
+    items: [
+      ...pinnedItems,
+      item('n1', 'Free one', 900, 0),
+      item('n2', 'Free two', 1200, 300),
+      item('n3', 'Free three', 300, 300),
+    ],
+    edges: [],
+  }
+  const result = tidyBoard(input)
+  const byId = new Map(result.items.map(i => [i.id, i]))
+  for (const fixed of pinnedItems) {
+    const now = byId.get(fixed.id)!
+    assert.equal(now.x, fixed.x, `${fixed.id} x moved`)
+    assert.equal(now.y, fixed.y, `${fixed.id} y moved`)
+  }
+  assertNoOverlaps(result)
+  assert.equal(tidyBoard(result), result)
+})
+
 test('overlapping group members and large boards are handled efficiently', () => {
   const items: Item[] = [
     item('g1', 'Grouped one', 0, 0, { group: 'g' }),

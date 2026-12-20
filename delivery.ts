@@ -392,15 +392,29 @@ function stringField(payload: Record<string, unknown> | null, keys: string[]): s
   return undefined;
 }
 
-function urlField(payload: Record<string, unknown> | null, keys: string[]): string | undefined {
-  const raw = stringField(payload, keys);
-  if (!raw) return undefined;
+// Accepts http(s) links plus T3 Code's t3-thread://v2/<segments> links, with the same
+// segment rules as safeReceiptUrl in DirectDelivery.tsx (which decides whether to render it).
+function receiptUrl(raw: string): string | undefined {
+  let parsed: URL;
   try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : undefined;
+    parsed = new URL(raw);
   } catch {
     return undefined;
   }
+  if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+  if (!/^t3-thread:\/\/v2\//i.test(raw) || /[\s\\]/.test(raw)) return undefined;
+  if (parsed.protocol !== 't3-thread:' || parsed.hostname !== 'v2' || parsed.username || parsed.password || parsed.port) return undefined;
+  if (parsed.search || parsed.hash) return undefined;
+  const pathname = parsed.pathname;
+  if (!pathname.startsWith('/') || pathname.length < 2 || pathname.includes('//') || pathname.includes('..')) return undefined;
+  const segments = pathname.slice(1).split('/');
+  if (!segments.every((segment) => /^[A-Za-z0-9._~-]+$/.test(segment))) return undefined;
+  return `t3-thread://v2/${segments.join('/')}`;
+}
+
+function urlField(payload: Record<string, unknown> | null, keys: string[]): string | undefined {
+  const raw = stringField(payload, keys);
+  return raw ? receiptUrl(raw) : undefined;
 }
 
 function hasToolSchema(entry: Record<string, unknown>): boolean {
@@ -609,6 +623,27 @@ async function resetSessionConnection(session: Session): Promise<void> {
   session.connected = false;
 }
 
+// Opens a fresh transport for the session. Returns the response to send when it cannot connect,
+// or null when the session is connected. Authorization failures keep the session so the OAuth
+// callback can find its pending state.
+async function openSession(session: Session): Promise<ConnectResponse | null> {
+  await resetSessionConnection(session);
+  try {
+    await withTimeout(session.client.connect(session.transport, { timeout: CONNECT_TIMEOUT_MS }), AUTH_TIMEOUT_MS, 'The connection attempt');
+    session.connected = true;
+    return null;
+  } catch (error) {
+    await session.client.close().catch(() => undefined);
+    if (error instanceof UnauthorizedError) {
+      const url = session.provider?.authorizationUrl;
+      return url
+        ? { status: 'authorize', url, message: 'Open the authorization URL in this browser, then connect again.' }
+        : { status: 'authorize', message: 'The destination requires authorization, but no authorization URL was returned.' };
+    }
+    return { status: 'unavailable', message: 'The destination endpoint could not be reached.' };
+  }
+}
+
 async function handleConnect(destination: string, origin: string): Promise<ConnectResponse> {
   const endpoint = endpointFor(destination);
   if (!endpoint) {
@@ -638,27 +673,30 @@ async function handleConnect(destination: string, origin: string): Promise<Conne
     };
     sessions.set(destination, session);
   }
+  const required = destination === 't3' ? T3_TOOLS : [GENERIC_TOOL];
   if (!session.connected) {
-    await resetSessionConnection(session);
-    try {
-      await withTimeout(session.client.connect(session.transport, { timeout: CONNECT_TIMEOUT_MS }), AUTH_TIMEOUT_MS, 'The connection attempt');
-      session.connected = true;
-    } catch (error) {
-      await session.client.close().catch(() => undefined);
-      if (error instanceof UnauthorizedError) {
-        const url = session.provider?.authorizationUrl;
-        return url
-          ? { status: 'authorize', url, message: 'Open the authorization URL in this browser, then connect again.' }
-          : { status: 'authorize', message: 'The destination requires authorization, but no authorization URL was returned.' };
-      }
-      sessions.delete(destination);
-      return { status: 'unavailable', message: 'The destination endpoint could not be reached.' };
+    const failure = await openSession(session);
+    if (failure) {
+      if (failure.status !== 'authorize') sessions.delete(destination);
+      return failure;
     }
   }
-  const ready = await probeTools(session, destination === 't3' ? T3_TOOLS : [GENERIC_TOOL]);
-  return ready
-    ? { status: 'ready', message: 'The destination is connected and ready.' }
-    : { status: 'unavailable', message: 'The destination does not expose the required tools.' };
+  if (await probeTools(session, required)) {
+    return { status: 'ready', message: 'The destination is connected and ready.' };
+  }
+  // A cached connection can go stale when the destination restarts (its session or transport
+  // stops answering). Drop it, reconnect once from scratch and probe again before giving up.
+  const retry = await openSession(session);
+  if (retry) {
+    if (retry.status !== 'authorize') sessions.delete(destination);
+    return retry;
+  }
+  if (await probeTools(session, required)) {
+    return { status: 'ready', message: 'The destination is connected and ready.' };
+  }
+  await session.client.close().catch(() => undefined);
+  sessions.delete(destination);
+  return { status: 'unavailable', message: 'The destination does not expose the required tools.' };
 }
 
 async function handleCallback(res: ServerResponse, url: URL): Promise<void> {
@@ -695,8 +733,13 @@ async function handleCallback(res: ServerResponse, url: URL): Promise<void> {
     return;
   }
   const ready = await probeTools(matched, matched.destination === 't3' ? T3_TOOLS : [GENERIC_TOOL]);
-  if (ready) sendJson(res, 200, { status: 'ready', message: 'Authorization complete. Return to Spoke and send the handoff.' });
-  else sendJson(res, 502, { status: 'unavailable', message: 'Authorization complete, but the destination does not expose the required tools.' });
+  if (ready) {
+    sendJson(res, 200, { status: 'ready', message: 'Authorization complete. Return to Spoke and send the handoff.' });
+    return;
+  }
+  await matched.client.close().catch(() => undefined);
+  sessions.delete(matched.destination);
+  sendJson(res, 502, { status: 'unavailable', message: 'Authorization complete, but the destination does not expose the required tools.' });
 }
 
 function handleGet(res: ServerResponse, url: URL): void {

@@ -288,6 +288,94 @@ def check_cancel(engine):
     return problems
 
 
+class RecordingProto:
+    def __init__(self):
+        self.messages = []
+
+    def send(self, obj):
+        self.messages.append(obj)
+
+
+def load_local_voice_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("spoke_local_voice", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_window_cap():
+    problems = []
+    try:
+        import numpy as np
+    except Exception as exc:
+        return [f"numpy unavailable: {exc!r}"]
+    lv = load_local_voice_module()
+    frame_ms = lv.FRAME_MS
+    samples = lv.FRAME_SAMPLES
+    tone_frame = (0.08 * np.sin(2 * np.pi * 440.0 * np.arange(samples) / lv.SAMPLE_RATE)).astype(np.float32)
+    silent_frame = np.zeros(samples, dtype=np.float32)
+
+    def make(proto, decoded):
+        def decode(audio):
+            decoded.append(len(audio))
+            return "word " * 3
+
+        return lv.WindowedEngine(
+            proto,
+            decode,
+            endpoint_ms=600,
+            max_window_ms=16000,
+            min_utter_ms=800,
+            min_new_ms=480,
+            min_interval_ms=250,
+        )
+
+    voiced = int(22000 / frame_ms)
+
+    # A 22 s monologue must stay one turn and finalise at the endpoint, not at max_window_ms.
+    proto = RecordingProto()
+    decoded = []
+    engine = make(proto, decoded)
+    for _ in range(voiced):
+        engine.push(tone_frame)
+    mid_finals = [m for m in proto.messages if m.get("event") == "EndOfTurn"]
+    if mid_finals:
+        problems.append(f"22s monologue was finalised mid-speech: {mid_finals}")
+    for _ in range(10):
+        engine.push(silent_frame)
+    finals = [m for m in proto.messages if m.get("event") == "EndOfTurn"]
+    if len(finals) != 1:
+        problems.append(f"expected one final after the endpoint, got {len(finals)}")
+    elif not decoded or decoded[-1] < voiced * samples:
+        problems.append(f"final decode only covered {decoded[-1] if decoded else 0} of {voiced * samples} samples")
+
+    # Hard safety cap: 2x the window still forces a final.
+    proto = RecordingProto()
+    decoded = []
+    engine = make(proto, decoded)
+    first_final_at = None
+    for index in range(int(32000 / frame_ms) + 20):
+        engine.push(tone_frame)
+        if first_final_at is None and any(m.get("event") == "EndOfTurn" for m in proto.messages):
+            first_final_at = (index + 1) * frame_ms
+    if first_final_at != 32000:
+        problems.append(f"hard cap finalised at {first_final_at} ms instead of 32000 ms")
+
+    # Stream end still finalises an unfinished turn.
+    proto = RecordingProto()
+    decoded = []
+    engine = make(proto, decoded)
+    for _ in range(voiced):
+        engine.push(tone_frame)
+    engine.finish()
+    finals = [m for m in proto.messages if m.get("event") == "EndOfTurn"]
+    if len(finals) != 1:
+        problems.append(f"stream end should finalise the kept turn, got {len(finals)} finals")
+    return problems
+
+
 def main(argv):
     status = engine_status()
     requested = [name for name in argv if name in ENGINES]
@@ -295,15 +383,23 @@ def main(argv):
     if unknown:
         print(f"unknown engine(s): {', '.join(unknown)}")
         return 2
+    failures = 0
+    started = time.monotonic()
+    problems = check_window_cap()
+    elapsed = time.monotonic() - started
+    if problems:
+        failures += 1
+        print(f"FAIL window-cap ({elapsed:.1f}s): {'; '.join(problems)}")
+    else:
+        print(f"PASS window-cap ({elapsed:.1f}s)")
     engines = requested or [name for name in ENGINES if status.get(name)]
     if not engines:
         print("no local engine is provisioned; run setup-voice.ps1 <moonshine|whisper|parakeet>")
-        return 0
+        return 1 if failures else 0
     pcm = synthesize_speech(SPEECH_TEXT)
     speech_frames = frames_of(pcm) if pcm else None
     if speech_frames is None:
         print("offline SAPI speech synthesis is unavailable; speech checks will be skipped")
-    failures = 0
     for engine in engines:
         if not status.get(engine):
             print(f"FAIL {engine}: not provisioned")

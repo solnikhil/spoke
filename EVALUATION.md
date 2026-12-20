@@ -7,8 +7,9 @@ Append `--local` for the fallback interpreter or `--live` for Nexus through Stud
 (up to 100 upstream requests including retries). This case runs separately from `stress`.
 The 22 checks cover proposal status across turns, corrections by item ID, exclusions, privacy,
 read-only recall and the final local and cloud brief inputs. Recall checks require both the expected
-answer term and unchanged items, edges and decision strings. They do not grade every statement
-in an answer. The first live run was held out from development. Subsequent runs are regression tests.
+answer term and unchanged items, edges, decisions, summary, questions and considerations (the answer itself is allowed to change on a recall turn). They do not grade every statement
+in an answer. The first live run was held out from development; it used `deepseek-v4p1-flash-1214-ultrafast` on 49 turns and `glm-5p3` on turn 11 because Nexus Auto routes between models. Subsequent runs are regression tests.
+`complete()` requires every turn to report the expected model (`NEXUS_MODEL`), so the first run is reported as incomplete for a Nexus trace rather than scored as one.
 
 ## Conversation stress suite
 
@@ -20,11 +21,13 @@ Run `npm run -s benchmark -- stress` to preview the three synthetic conversation
 | `wardrobe` | 12 | 15 | Two loan-period corrections, a topic switch, ambiguous approval, a named choice and a question about the first decision |
 | `birdsong` | 4 | 8 | Switch from notes to a directed three-component diagram, reject an option, approve the diagram |
 
-`npm run -s benchmark -- stress --local` runs the fallback parser and composition rules offline. It does not call an AI model, generate insights, or exercise the UI. The same checks apply to both engines, so missing capabilities appear as failures. `node --test benchmarkStress.test.ts` rescores the [saved Nexus runs](benchmark-results/REPORT.md#conversation-stress-live-nexus-auto) offline and checks controlled failures including a temporary approval, a missing decision, stale visual detail and a reversed edge.
+`npm run -s benchmark -- stress --local` runs the fallback parser and composition rules offline. It does not call an AI model, generate insights, or exercise the UI. The same checks apply to both engines, so missing capabilities appear as failures. `node --test benchmarkStress.test.ts` rescores the [saved Nexus runs](benchmark-results/REPORT.md#conversation-stress-live-nexus-auto) offline and checks controlled failures including a temporary approval, a missing decision, stale visual detail and a reversed edge. `node --test benchmarkFound.test.ts` rescores the saved Found and Shed runs with the current checks, including the tightened privacy-group check and the insight comparison in `unchanged()`, and checks that a turn reporting another model makes the trace incomplete.
 
 `npm run -s benchmark -- stress --live` requires a configured Studio server at `127.0.0.1:5184`. It makes 24 sequential Studio calls, up to 48 potentially billed upstream requests including format retries. The live path deliberately sends even fragments to test the server guards; the browser may skip those turns. No workspace, recording, handoff delivery or model-based grading is involved. Do not combine `--local` with `--live`.
 
-Stdout is JSON Lines. Each report includes the input turns, boards, insights, checks and timings. A check such as `10.secondCorrection` refers to the one-based turn. A failed check sets exit 1 but does not stop later cases. Execution errors stop the run with exit 2. Inspect failures against the recorded text: checks use terms, item identity, statuses, graph direction, scoped Markdown and cloud brief input, not a general semantic judge. A local timing is not a Nexus measurement.
+Stdout is JSON Lines. Each report includes the input turns, boards, insights, checks and timings. Check-name number prefixes are not a consistent turn number; read the check's definition for the exact result it inspects. The stress checks (`kiln`, `wardrobe`, `birdsong`) use the one-based turn, so `10.secondCorrection` is turn 10. The Found and Shed checks mostly use the zero-based result index, so Found's `21.privacyGrouped` inspects `results[21]`, the 22nd turn, and Shed's `10.headingOnly` inspects `results[10]`, the 11th turn. Shed's `1.oneTitle` is an exception: it inspects `results[2]`, the third turn. The prefixes were left as-is so saved-run rescores keep matching their check names. A failed check sets exit 1 but does not stop later cases. Execution errors stop the run with exit 2. Inspect failures against the recorded text: checks use terms, item identity, statuses, graph direction, scoped Markdown and cloud brief input, not a general semantic judge. A local timing is not a Nexus measurement.
+
+`complete(results, expected, model = NEXUS_MODEL)` requires `results` to have the expected length, every result to report the expected model, and every board and insight to have the required arrays. `NEXUS_MODEL` is `deepseek-v4p1-flash-1214-ultrafast`; offline tests pass `'local'` or their fixture model explicitly, both to `evaluate()` and to `assess()`. `unchanged(before, after)` compares board items, edges, decisions, summary, questions, considerations and answer. Recall checks pass `{ answer: false }`; checks that expect a consideration to be recorded (Kiln's `6.evidenceOnly`, Gallery's `anecdote`) pass `{ considerations: false }`.
 
 ## Capture simulations
 

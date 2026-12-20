@@ -15,6 +15,7 @@ import type { ThinkingMode } from "./thinkingModes.ts";
 import { captureText, requestsLayout } from "./capture.ts";
 import { compressFields, conceptSchemas, fieldList, pastExperience, readConcept } from "./concepts.ts";
 import { retired } from "./workingBoard.ts";
+import { parseSpokenHandoff } from "./handoffScope.ts";
 
 export type Engine = "nexus" | "gemini";
 
@@ -825,7 +826,7 @@ function explicitPath(request: StudioRequest, plan: StudioPlan): StudioPlan {
     const index = names.indexOf(key(item.text));
     if (index >= 0 && !retired(item)) endpoints.set(item.id, index);
   }
-  const placements = new Set<string>();
+  const placements = new Set<string>(endpoints.keys());
   const patches = plan.patches.filter(patch => {
     if (patch.op === "add") {
       const index = names.indexOf(key(patch.text));
@@ -890,11 +891,9 @@ export function groundAdditions(request: StudioRequest, plan: StudioPlan): Studi
   return { ...plan, patches: kept, layout: plan.layout.filter(row => !dropped.has(row.id)) };
 }
 
-const AGENT_HANDOFF = /\b(?:send|hand ?(?:it |this |that )?off|ship|pass)\b[^.!?]*\bto (?:my )?(?:t ?3|t three|tea three|cursor|claude(?: code)?|(?:cloud|clawed|clod|claud) code|codex)(?: code)?\b/i;
-
-/** "Send … to T3 Code" is an app command, never board content. */
+/** "Send … to T3 Code" is an app command, never board content. Uses the same spoken grammar as the handoff parser. */
 export function isAgentHandoff(text: string): boolean {
-  return AGENT_HANDOFF.test(text);
+  return parseSpokenHandoff(text) !== null;
 }
 
 function groupName(text: string): string | undefined {
@@ -943,7 +942,7 @@ export function capturePlan(request: StudioRequest, plan: StudioPlan, visualRequ
     plan = compressFields(guardCommitment(request, plan), request.text);
   }
   if (!structured && request.text) plan = groundAdditions(request, plan);
-  const grouping = /^(?:(?:please|can you|could you|just|now|okay|ok|and|so) )*(?:group|ungroup|regroup)\b/i.test(request.text);
+  const grouping = /^[\s,;:.!?–—-]*(?:(?:please|can you|could you|just|now|okay|ok|alright|all right|right|yeah|so|and|then|well|um+|uh+|hmm+)\b[\s,;:.!?–—-]*)*(?:group|ungroup|regroup)\b/i.test(request.text);
   const named = grouping ? groupName(request.text) : undefined;
   const chained = new Set(request.board.edges.filter(edge => /^(?:then|next|after(?:wards)?|followed by|leads? to|goes to|continues to)$/i.test((edge.label ?? "").trim()))
     .flatMap(edge => [edge.from, edge.to]));
@@ -960,7 +959,16 @@ export function capturePlan(request: StudioRequest, plan: StudioPlan, visualRequ
   }
   if (structured || !request.text) return { ...plan, patches };
   const existing = new Set(request.board.items.map(item => item.id));
-  const linked = /\b(?:then|next|first|flows?|steps|process|journey|pipeline|sequence|stages?|before|after|between|in between|insert|applies? to|governs?|depends? on|requires?|needs?|triggers?|sends?|leads? to|flows? to|connect|link|arrow|belongs? to|part of|contains?|includes?)\b/i.test(request.text);
+  const flowCue = /\b(?:then|next|first|flows?|steps?|process|journey|pipeline|sequence|stages?|before|after|between|in between|insert|applies? to|governs?|depends? on|requires?|needs?|triggers?|sends?|leads? to|flows? to|connect|link|arrow|belongs? to|part of|contains?|includes?)\b/i;
+  const headingCue = /\b(?:flows?|steps?|process|journey|pipeline|sequence|stages?)\b/i;
+  // A comma list that continues a flow named in the previous turn ("Now the game day flow." then the steps) is still
+  // linked: consider the last speaker line, a heading added this turn, and the newest heading on the board.
+  const previous = request.context.filter(line => !/^\s*(?:spoke|assistant|studio|ai|system)\s*:/i.test(line)).slice(-1);
+  const newest = [...request.board.items].reverse().find(item => !retired(item));
+  const linked = flowCue.test(request.text) ||
+    plan.patches.some(patch => patch.op === "add" && headingCue.test(patch.text)) ||
+    previous.some(line => flowCue.test(line)) ||
+    (!!newest && newest.kind !== "constraint" && headingCue.test(newest.text));
   const tentative = tentativeStart.test(request.text);
   const flowSteps = new Set(request.board.edges.filter(edge => /^(?:then|next|after(?:wards)?|followed by|leads? to|goes to|continues to)$/i.test((edge.label ?? "").trim()))
     .flatMap(edge => [edge.from, edge.to]));
@@ -989,7 +997,7 @@ export const STUDIO_SYSTEM = [
   '- add {op:"add", text, kind?, status?, after?, group?, ref?} creates a node. Give every new node a unique ref (n1, n2, ...) when layout, connect or later patches refer to it.',
   '- edit {op:"edit", id, text?, kind?, status?} rewords or reclassifies one existing node.',
   '- supersede {op:"supersede", id, text, kind?, status?} replaces a node whose subject changed; the old node is retired and the new one inherits its position and edges.',
-  '- reject {op:"reject", id} retires a node; defer {op:"defer", id} parks it. connect {op:"connect", from, to, label?} adds an edge; disconnect {op:"disconnect", from, to?} removes one. group {op:"group", ids, name?, ungroup?}: name is a short topic label in the speaker\'s words, such as "Trust". For "group the X stuff", group the notes that plausibly belong to X even if none uses that word (claim checks and blurred photos belong to "privacy"); leave a group out only when nothing plausibly fits. question {op:"question", id?|text, after?, ref?} / decision {op:"decision", id?|text, after?, ref?}.',
+  '- reject {op:"reject", id} retires a node; defer {op:"defer", id} parks it. connect {op:"connect", from, to, label?} adds an edge; disconnect {op:"disconnect", from, to?} removes one. group {op:"group", ids, name?, ungroup?}: name is a short topic label in the speaker\'s words, such as "Billing". For "group the X stuff", group the notes that plausibly belong to X even if none uses that word (allergy labels and ingredient lists belong to "food safety"); leave a group out only when nothing plausibly fits. question {op:"question", id?|text, after?, ref?} / decision {op:"decision", id?|text, after?, ref?}.',
   "- Kinds: actor, action, feature, constraint, question, goal, note, decision. Statuses: accepted, proposed, open, deferred, rejected.",
   "- Use existing ids exactly as given. Never invent ids for existing nodes and never duplicate a live node or edge. At most 24 patches.",
   "",
@@ -1016,12 +1024,12 @@ export const STUDIO_SYSTEM = [
   "- No-op: filler, undo/redo, zoom, selection commands or nothing to change: return empty patches and empty layout, still return insight.",
   "- Approval of an existing drawing changes only the approval status of its named components. Keep the graph as drawn. Log the approval in insight.decisions rather than adding a duplicate decision node.",
   "- Empty speech with no transcript: do not edit; summarise the current board only.",
-  '- Headings are not content. When the speaker only names a topic they are about to describe ("now the borrowing flow", "next, pricing", "let\'s talk onboarding"), add at most one short heading node in their words, or nothing. Never fill in steps, screens, branches, fields or outcomes they have not said yet; build them as they say them.',
+  '- Headings are not content. When the speaker only names a topic they are about to describe ("now the returns flow", "next, pricing", "let\'s talk onboarding"), add at most one short heading node in their words, or nothing. Never fill in steps, screens, branches, fields or outcomes they have not said yet; build them as they say them.',
   '- Sequences: "A then B then C" adds the steps in order with connect edges labeled "then". A later step continues the chain from the last existing step. "Put X between A and B" adds X, disconnects A→B and connects A→X and X→B; never leave X as a side note.',
   '- Approving a tentative idea with a condition ("yes to X, but only when Y") edits that existing idea in place to include the condition and sets it accepted. Never add a second node for the condition, and retire any open question the approval answers.',
-  '- Grouping by topic ("group everything about trust") groups the standalone notes, rules and cards on that topic. Never pull steps out of a flow or components out of a diagram into a topic group.',
-  "- A rule about a step in an existing flow (\"owners always have to approve\" when the flow has an approval step) is a constraint node connected to that step with the label \"applies to\". Rules about cards, fields, durations or the product in general stay unlinked.",
-  '- Speech is machine-transcribed and may contain near-homophones ("rest" for "trust", "letter" for "ladder", "shed" for "sheet", "that" for "then" between steps, so "then pack that the courier collects it" is two steps: pack, then courier collects). When a word makes no sense in context, read it as the board\'s closest matching topic. Do not copy obvious mishearings onto the board.',
+  '- Grouping by topic ("group everything about allergies") groups the standalone notes, rules and cards on that topic. Never pull steps out of a flow or components out of a diagram into a topic group.',
+  "- A rule about a step in an existing flow (\"supervisors always have to approve\" when the flow has an approval step) is a constraint node connected to that step with the label \"applies to\". Rules about cards, fields, durations or the product in general stay unlinked.",
+  '- Speech is machine-transcribed and may contain near-homophones ("flour" for "flower", "brake" for "break", "berry" for "bury", "that" for "then" between steps, so "then knead that the baker bakes it" is two steps: knead, then baker bakes). When a word makes no sense in context, read it as the board\'s closest matching topic. Do not copy obvious mishearings onto the board.',
   '- Commands to send, hand off or export the board ("send this to T3 Code", "send only the flow to Cursor") are app commands. Never add them as nodes or decisions.',
   "- Never hallucinate. Ground every patch, node text and insight point in the board and transcript. Do not invent names, numbers, prices, dates or facts. Outside an explicit design request, if something is missing or uncertain, put it under questions or considerations as a suggestion instead of adding it to the board. Keep node text short (under 80 characters), sentence case, in the user's language.",
   '- Designing on request: when the user explicitly asks for a design ("design the checkout screen", "sketch the app", "design the database", "propose a flow"), you may add the elements that design reasonably needs even though the user did not name each one, as long as they follow from the request and the board and invent no names, numbers, prices, dates or facts. Mark every such guess with status "proposed" so it is drawn dashed as a tentative, unapproved suggestion; keep everything the user actually stated as "accepted" (or "open" for questions). Never present an unapproved guess as accepted or settled, and name the guesses in insight.considerations so the user can confirm or reject them.',
@@ -1418,6 +1426,7 @@ export async function collectGeminiCompletion(
     const candidates = Array.isArray(parsed.candidates) ? parsed.candidates : [];
     const candidate = candidates[0];
     if (!isRecord(candidate)) return;
+    if (candidate.finishReason === "MAX_TOKENS") throw new Error("completion_truncated");
     const holder = isRecord(candidate.content) ? candidate.content : undefined;
     const parts = holder && Array.isArray(holder.parts) ? holder.parts : [];
     for (const part of parts) {

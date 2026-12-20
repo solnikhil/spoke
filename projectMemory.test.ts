@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evaluate } from './benchmarkRunner.ts';
-import { linkDecision, readMemory, recallContext } from './projectMemory.ts';
+import { decisionSources, linkDecision, readMemory, recallContext } from './projectMemory.ts';
 import { emptyInsight } from './studio.ts';
 import type { Board, Item } from './model.ts';
 
@@ -129,4 +129,21 @@ test('pending, unchanged and unlinked turns stay out while bounds hold', () => {
   const many = Array.from({ length: 70 }, (_, index) => ({ itemId: `i${index}`, label: 'L', entryId: String(index) }));
   assert.equal(readMemory(many).length, 64);
   assert.equal(readMemory(many)[0].itemId, 'i6');
+});
+
+test('a dropped decision keeps its original reason and ranks original versus drop by the question', () => {
+  const sync = card('sync', 'Offline sync', { kind: 'constraint' });
+  const original = turn('1', 'Offline sync because crews work in tunnels.');
+  const drop = turn('2', 'Drop offline sync.');
+  let memory = linkDecision({ board: { items: [], edges: [] }, transcript: [] }, { items: [sync], edges: [] }, original);
+  const rejected: Board = { items: [{ ...sync, status: 'rejected' }], edges: [] };
+  memory = linkDecision({ board: { items: [sync], edges: [] }, transcript: [original], memory }, rejected, drop);
+  const doc = { board: rejected, transcript: [original, drop], memory: readMemory(JSON.parse(JSON.stringify(memory))) };
+  assert.equal(decisionSources(doc).size, 1);
+  assert.match(recallContext(doc, 'Why did we originally want offline sync?', [], [])[0], /tunnels/);
+  assert.match(recallContext(doc, 'Why did we want offline sync?', [], [])[0], /tunnels/);
+  assert.match(recallContext(doc, 'Why did we drop offline sync?', [], [])[0], /Drop offline sync/);
+  const superseded: Board = { items: [{ ...sync, status: 'superseded' }], edges: [] };
+  const swapped = { ...doc, board: superseded };
+  assert.match(recallContext(swapped, 'Why did we originally want offline sync?', [], [])[0], /tunnels/);
 });

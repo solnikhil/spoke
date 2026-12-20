@@ -101,19 +101,38 @@ export function linkDecision(doc: Project, next: Board, entry: Entry): MemoryLin
   return kept.slice(-64);
 }
 
-export function decisionSources<T extends Entry>(doc: Project<T>) {
-  const sources = new Map<string, T>();
+type Source<T extends Entry> = { item: Item; entry: T; retired: boolean };
+
+function memorySources<T extends Entry>(doc: Project<T>): Source<T>[] {
+  const sources: Source<T>[] = [];
   if (!doc.memory?.length) return sources;
   const live = new Map(doc.board.items.filter(item => item.status === 'accepted' || item.status === 'rejected' || item.status === 'superseded')
     .map(item => [item.id, item]));
   const entries = new Map<string, T>();
   for (const entry of doc.transcript) if (entry.changed && !entry.pending) entries.set(entry.id, entry);
+  const dropped = new Set<string>();
+  for (const link of doc.memory) if (link.retired === true && entries.has(link.entryId)) dropped.add(link.itemId);
+  const valid: { link: MemoryLink; item: Item; entry: T }[] = [];
   for (const link of doc.memory) {
     const entry = entries.get(link.entryId);
     const item = live.get(link.itemId);
-    if (!entry || !item || (item.status === 'accepted') === (link.retired === true)) continue;
-    if (item.text === link.label || refinement(link.label, item.text)) sources.set(link.itemId, entry);
+    if (!entry || !item) continue;
+    const gone = item.status === 'rejected' || item.status === 'superseded';
+    if (link.retired === true ? !gone : gone && !dropped.has(item.id)) continue;
+    if (item.text === link.label || refinement(link.label, item.text)) valid.push({ link, item, entry });
   }
+  const latest = new Map<string, MemoryLink>();
+  for (const { link } of valid) if (link.retired !== true) latest.set(link.itemId, link);
+  for (const { link, item, entry } of valid) {
+    if (link.retired !== true && latest.get(link.itemId) !== link) continue;
+    sources.push({ item, entry, retired: link.retired === true });
+  }
+  return sources;
+}
+
+export function decisionSources<T extends Entry>(doc: Project<T>) {
+  const sources = new Map<string, T>();
+  for (const { item, entry } of memorySources(doc)) sources.set(item.id, entry);
   return sources;
 }
 
@@ -140,16 +159,15 @@ export function recallContext(doc: Project, text: string, selected: string[], re
       else edges.set(id, [edge]);
     }
   }
-  const evidence: { item: Item; entry: Entry; pointed: boolean; label: Set<string>; words: Set<string>; context: Set<string>; all: Set<string> }[] = [];
-  for (const item of doc.board.items) {
-    const entry = sources.get(item.id);
-    if (!entry || recent.includes(`User: ${entry.text}`)) continue;
+  const evidence: { item: Item; entry: Entry; retired: boolean; pointed: boolean; label: Set<string>; words: Set<string>; context: Set<string>; all: Set<string> }[] = [];
+  for (const { item, entry, retired } of memorySources(doc)) {
+    if (recent.includes(`User: ${entry.text}`)) continue;
     const pointed = selected.includes(item.id);
     if (selected.length && !pointed) continue;
     const label = terms(`${item.kind} ${item.text}`);
     const words = terms(entry.text);
     const context = contextOf(item, live, groups, edges);
-    evidence.push({ item, entry, pointed, label, words, context, all: new Set([...label, ...words, ...context]) });
+    evidence.push({ item, entry, retired, pointed, label, words, context, all: new Set([...label, ...words, ...context]) });
   }
   const frequency = new Map<string, number>();
   for (const candidate of evidence) for (const word of candidate.all) frequency.set(word, (frequency.get(word) ?? 0) + 1);
@@ -166,6 +184,8 @@ export function recallContext(doc: Project, text: string, selected: string[], re
     }
     if (!matched && query.size && !candidate.pointed) continue;
     if (!(first && !query.size) && reason.test(candidate.entry.text)) score += why ? 2 : 0.5;
+    if (first && why && !candidate.retired) score += 1;
+    if (candidate.retired && /\b(?:drop\w*|reject\w*|remov\w*|cut|kill\w*|scrap\w*|discard\w*|against|stop\w*|abandon\w*|eliminat\w*|ditch\w*|shelv\w*|defer\w*|postpon\w*)\b/i.test(text)) score += 2;
     const prior = ranked.get(candidate.entry.id);
     if (!prior || prior.score < score) ranked.set(candidate.entry.id, { score, text: candidate.entry.text, pointed: candidate.pointed || !!prior?.pointed });
     else if (candidate.pointed) prior.pointed = true;

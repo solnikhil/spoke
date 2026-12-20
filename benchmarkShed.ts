@@ -1,7 +1,7 @@
 // The final phrases of the recorded "Shed" session (Spoke-test-2026-12-19T20-36-45-064Z), verbatim from the speech
 // recognizer, including its mishearings. Checks follow what went wrong on the board in that session.
 import type { Benchmark } from './benchmarkTypes.ts';
-import { accepted, complete, live, unchanged } from './benchmarkStress.ts';
+import { accepted, complete, live, NEXUS_MODEL, unchanged } from './benchmarkStress.ts';
 import type { StudioResult } from './studio.ts';
 
 const turns = [
@@ -55,8 +55,8 @@ const phone = /phone/i;
 const shed: Benchmark = {
   id: 'shed',
   turns,
-  assess(r) {
-    if (!complete(r, turns.length)) return { completed: false };
+  assess(r, model = NEXUS_MODEL): Record<string, boolean> {
+    if (!complete(r, turns.length, model)) return { completed: false };
     const fresh = (index: number) => live(r[index]).length - live(r[index - 1]).length;
     const steps = [request, approve, pickup, returned, rate];
     const arch = [/^(?:mobile )?app\b|client/i, /^api$/i, /database/i, /notification/i];
@@ -79,7 +79,7 @@ const shed: Benchmark = {
       '22.trustRevised': find(r[22], borrows).length === 1 && /\b(?:5|five)\b/i.test(find(r[22], borrows)[0].text),
       '23.architecture': archItems.every(Boolean) &&
         r[23].board.edges.filter(edge => archIds.has(edge.from) && archIds.has(edge.to)).length === 3,
-      '24.recallReadOnly': unchanged(r[23], r[24]) && /marketplace/i.test(r[24].insight.answer ?? ''),
+      '24.recallReadOnly': unchanged(r[23], r[24], { answer: false }) && /marketplace/i.test(r[24].insight.answer ?? ''),
       '25.depositApproved': accepted(r[25], deposit).length === 1 && /100|hundred/i.test(accepted(r[25], deposit)[0].text),
       '26.trustGrouped': groupNames.size === 1 && grouped.some(item => phone.test(item.text)) && grouped.some(item => borrows.test(item.text)) &&
         !grouped.some(item => steps.some(term => term.test(item.text))),

@@ -241,6 +241,114 @@ test("supersede replaces in place, retargets edges and retires the old card", ()
   assert.equal(again.edges.length, 0);
 });
 
+test("supersede without an explicit status keeps the old status unless the new wording settles it", () => {
+  const card = (text: string, status: Item["status"], kind: Item["kind"] = "feature"): Board => ({
+    items: [{ id: "i1", text, x: 0, y: 0, w: 200, h: 100, color: "#dbeafe", kind, status }],
+    edges: [],
+  });
+  const live = (board: Board): Item => {
+    const items = board.items.filter((item) => item.status !== "rejected");
+    assert.equal(items.length, 1);
+    return items[0];
+  };
+
+  // Same normalised key: a wording-only change keeps proposed, deferred and open cards as they are.
+  const proposed = live(applyPatches(
+    card("Consider adding dark mode", "proposed"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "Consider adding a dark mode" }] }),
+  ));
+  assert.equal(proposed.text, "Consider adding a dark mode");
+  assert.equal(proposed.status, "proposed");
+  assert.equal(proposed.kind, "feature");
+
+  const deferred = live(applyPatches(
+    card("Payments for the team later", "deferred", "note"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "Payments for team later" }] }),
+  ));
+  assert.equal(deferred.status, "deferred");
+
+  const open = live(applyPatches(
+    card("Why do we need a login?", "open", "question"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "Why do we need login?" }] }),
+  ));
+  assert.equal(open.status, "open");
+
+  const promoted = live(applyPatches(
+    card("Consider adding dark mode", "proposed"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "Consider adding a dark mode", status: "accepted" }] }),
+  ));
+  assert.equal(promoted.status, "accepted");
+
+  // Different wording: the replacement inherits the old status unless the text or kind settles it.
+  const reworded = live(applyPatches(
+    card("Consider adding dark mode", "proposed"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "Support dark theme" }] }),
+  ));
+  assert.equal(reworded.text, "Support dark theme");
+  assert.equal(reworded.status, "proposed");
+
+  const parked = live(applyPatches(
+    card("Payments later", "deferred", "note"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "Build a payments dashboard" }] }),
+  ));
+  assert.equal(parked.status, "deferred");
+
+  const asked = live(applyPatches(
+    card("Add chat", "accepted", "feature"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "How do we moderate chat?" }] }),
+  ));
+  assert.equal(asked.kind, "question");
+  assert.equal(asked.status, "open");
+
+  const decided = live(applyPatches(
+    card("Consider chat", "proposed"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "Use matrix for chat", kind: "decision" }] }),
+  ));
+  assert.equal(decided.status, "accepted");
+
+  const suggested = live(applyPatches(
+    card("Use sqlite", "accepted", "decision"),
+    parsePatches({ patches: [{ op: "supersede", id: "i1", text: "Consider using postgres" }] }),
+  ));
+  assert.equal(suggested.status, "proposed");
+});
+
+test("overlong item text is clamped instead of rejecting the whole board", () => {
+  const long = "x".repeat(2500);
+  const item = { id: "i1", text: long, x: 0, y: 0, w: 200, h: 100, color: "#ffffff", kind: "note", status: "accepted" };
+  const request = parseInterpretRequest({ board: { items: [item], edges: [] }, text: "Continue" });
+  assert.equal(request.board.items[0].text, long.slice(0, 2000));
+  assert.equal(request.board.items[0].text.length, 2000);
+  assert.throws(() => parseInterpretRequest({ board: { items: [{ ...item, text: 42 }], edges: [] }, text: "Continue" }), /invalid_request/);
+  assert.throws(() => parseInterpretRequest({ board: { items: [{ ...item, x: "nope" }], edges: [] }, text: "Continue" }), /invalid_request/);
+  assert.throws(() => parseInterpretRequest({ board: { items: [{ ...item, id: "" }], edges: [] }, text: "Continue" }), /invalid_request/);
+});
+
+test("group names replace an existing group name and adopt a name on generic groups", () => {
+  const member = (id: string, group?: string): Item => ({
+    id, text: id, x: 0, y: 0, w: 10, h: 10, color: "#ffffff", kind: "note", status: "accepted", ...(group ? { group } : {}),
+  });
+  const base: Board = { items: [member("i1", "trust"), member("i2", "trust"), member("i3")], edges: [] };
+
+  const renamed = applyPatches(base, parsePatches({ patches: [{ op: "group", ids: ["i1", "i2", "i3"], name: "privacy" }] }));
+  assert.deepEqual(renamed.items.map((item) => item.group), ["privacy", "privacy", "privacy"]);
+
+  const unnamed = applyPatches(base, parsePatches({ patches: [{ op: "group", ids: ["i1", "i2", "i3"] }] }));
+  assert.deepEqual(unnamed.items.map((item) => item.group), ["trust", "trust", "trust"]);
+
+  const wider: Board = { items: [...base.items, member("i4", "trust")], edges: [] };
+  const sameName = applyPatches(wider, parsePatches({ patches: [{ op: "group", ids: ["i1", "i2", "i3"], name: "Trust" }] }));
+  assert.deepEqual(sameName.items.map((item) => item.group), ["trust", "trust", "trust", "trust"]);
+
+  const generic: Board = { items: [member("i1", "g1"), member("i2", "g1"), member("i3")], edges: [] };
+  const adopted = applyPatches(generic, parsePatches({ patches: [{ op: "group", ids: ["i1", "i2", "i3"], name: "privacy" }] }));
+  assert.deepEqual(adopted.items.map((item) => item.group), ["privacy", "privacy", "privacy"]);
+
+  const other: Board = { items: [...base.items, member("i4", "privacy")], edges: [] };
+  const suffixed = applyPatches(other, parsePatches({ patches: [{ op: "group", ids: ["i1", "i2", "i3"], name: "privacy" }] }));
+  assert.deepEqual(suffixed.items.map((item) => item.group), ["privacy-1", "privacy-1", "privacy-1", "privacy"]);
+});
+
 test("dangling ids are ignored without creating edges, groups or dangling references", () => {
   const base = applyPatches(
     empty(),

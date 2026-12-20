@@ -1,6 +1,7 @@
 import { appendTurn, linkDecision, recallContext, type MemoryLink } from './projectMemory.ts';
 import { hasInsight, parseStudioResponse, STUDIO_ENDPOINT, type StudioRequest, type StudioResult } from './studio.ts';
 import type { Benchmark } from './benchmarkTypes.ts';
+import { NEXUS_MODEL } from './benchmarkStress.ts';
 import { readStudioStream } from './studioStream.ts';
 import type { Board } from './model.ts';
 
@@ -26,7 +27,9 @@ export async function requestNexus(request: StudioRequest, preview?: (board: Boa
   return parseStudioResponse(await response.json());
 }
 
-export async function evaluate(scenario: Benchmark, send: typeof requestNexus) {
+// model is the model every turn must report for the run to count as complete. Live runs use Nexus; offline tests
+// pass 'local' or their fixture model explicitly.
+export async function evaluate(scenario: Benchmark, send: typeof requestNexus, model = NEXUS_MODEL) {
   const results: StudioResult[] = [];
   const transcript: { id: string; text: string; changed: boolean }[] = [];
   const timings: number[] = [];
@@ -54,5 +57,5 @@ export async function evaluate(scenario: Benchmark, send: typeof requestNexus) {
     if (!hasInsight(result.insight) && !board.insight) recent = [];
     recent = appendTurn(recent, text, result.insight.summary);
   }
-  return { id: scenario.id, checks: scenario.assess(results), firstPreviewMs, timings, results };
+  return { id: scenario.id, checks: scenario.assess(results, model), firstPreviewMs, timings, results };
 }

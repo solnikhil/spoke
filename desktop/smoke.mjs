@@ -67,14 +67,18 @@ for (const name of ['NODE_OPTIONS', 'NODE_PATH', 'ELECTRON_RUN_AS_NODE', 'SPOKE_
 const args = [`--user-data-dir=${profile}`, '--spoke-smoke'];
 if (dev) args.unshift('.');
 let result;
+let failed = false;
 try {
   result = spawnSync(executable, args, { env, stdio: 'inherit', timeout: 30000 });
   if (result.error?.code === 'ETIMEDOUT') throw new Error(`Desktop smoke timed out. Profile kept at ${profile}`);
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`Desktop smoke failed with status ${result.status}. Profile kept at ${profile}`);
   console.log(`Spoke ${dev ? 'development' : 'packaged'} smoke passed`);
+} catch (error) {
+  failed = true;
+  throw error;
 } finally {
-  if (keep) console.log(`Smoke profile kept at ${profile}`);
+  if (keep || failed) console.log(`Smoke profile kept at ${profile}`);
   else await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
 if (existsSync(base)) {

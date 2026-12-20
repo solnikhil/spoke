@@ -424,6 +424,22 @@ test("mode requests constrain cloud patches and reject unrecognized instructions
   assert.match(upstreamCalls[1].body.messages[0].content, /brainstorm mode/);
 });
 
+test("brainstorm mode keeps new connects between existing nodes and existing edges", async () => {
+  upstreamCalls = [];
+  const board = {
+    items: [item("i1", "Teachers assign quizzes", { x: 0 }), item("i2", "Parents review notes", { x: 300 }), item("i3", "Weekly digest", { x: 600 })],
+    edges: [{ id: "e1", from: "i1", to: "i2", label: "then" }],
+  };
+  upstreamHandler = async () => nexusStream(studioPlanJson({
+    patches: [{ op: "connect", from: "i2", to: "i3", label: "leads to" }],
+    layout: [],
+  }));
+  const result = await post(STUDIO_ENDPOINT, studioBody({ board, selected: [], mode: "brainstorm" }));
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.json.board.edges.map((edge: { from: string; to: string; label?: string }) => [edge.from, edge.to, edge.label]),
+    [["i1", "i2", "then"], ["i2", "i3", "leads to"]]);
+});
+
 test("Gemini keeps schema-first fallback on every turn without sharing the Nexus format memory", async () => {
   const seen: string[] = [];
   upstreamCalls = [];

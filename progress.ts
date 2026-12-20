@@ -301,13 +301,65 @@ export function decodeScreenshot(value: string): { png: Buffer; meta: z.infer<ty
   return { png, meta };
 }
 
+const lockStaleMs = 30_000;
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // ESRCH means no such process; EPERM means it exists but belongs to someone else.
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
+async function lockIsStale(lock: string): Promise<boolean> {
+  let stat;
+  try {
+    stat = await fs.stat(lock);
+  } catch {
+    return false;
+  }
+  if (!stat.isDirectory()) return false;
+  if (Date.now() - stat.mtimeMs > lockStaleMs) return true;
+  try {
+    const owner: unknown = JSON.parse(await fs.readFile(path.join(lock, 'owner.json'), 'utf8'));
+    if (typeof owner === 'object' && owner !== null && Number.isInteger((owner as { pid?: unknown }).pid)) {
+      return !processAlive((owner as { pid: number }).pid);
+    }
+  } catch {
+    // The owner file may not be written yet; fall back to the age check.
+  }
+  return false;
+}
+
+async function reclaimStaleLock(lock: string): Promise<boolean> {
+  if (!(await lockIsStale(lock))) return false;
+  // Rename first so only one waiter can claim the stale lock; then delete the renamed copy.
+  const tombstone = `${lock}.stale-${process.pid}-${randomUUID()}`;
+  try {
+    await fs.rename(lock, tombstone);
+  } catch {
+    return false;
+  }
+  await fs.rm(tombstone, { recursive: true, force: true }).catch(() => undefined);
+  return true;
+}
+
 async function acquireLock(lock: string) {
   for (let attempt = 0; attempt < 100; attempt++) {
     try {
       await fs.mkdir(lock);
+      await fs
+        .writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }), {
+          flag: 'wx',
+          mode: 0o600,
+        })
+        .catch(() => undefined);
       return;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (await reclaimStaleLock(lock)) continue;
       await delay(20);
     }
   }
@@ -390,7 +442,7 @@ export async function appendProgress(
     await fs.rename(temp, file);
   } finally {
     await fs.unlink(temp).catch(() => undefined);
-    await fs.rmdir(lock);
+    await fs.rm(lock, { recursive: true, force: true });
   }
 }
 
@@ -423,6 +475,6 @@ export async function appendVerification(
     return record;
   } finally {
     await fs.unlink(temp).catch(() => undefined);
-    await fs.rmdir(lock);
+    await fs.rm(lock, { recursive: true, force: true });
   }
 }

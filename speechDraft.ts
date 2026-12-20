@@ -59,7 +59,8 @@ export function revisedWords(previous: string, next: string, marks: ReadonlySet<
   const after = next.split(/\s+/).filter(Boolean);
   if (!after.length || !before.length) return new Set();
   const flagged = new Set([...marks].filter(index => index < after.length));
-  for (let index = 0; index < Math.min(before.length - 1, after.length); index++) {
+  const settled = after.length > before.length ? before.length : Math.min(before.length - 1, after.length);
+  for (let index = 0; index < settled; index++) {
     const a = wordKey(before[index]), b = wordKey(after[index]);
     if (a && b && a !== b && !b.startsWith(a)) flagged.add(index);
   }

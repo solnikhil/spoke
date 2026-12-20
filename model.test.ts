@@ -305,3 +305,92 @@ test("repeated identical ordinary utterances are no-ops and then-clauses link fr
   assert.equal(say(next, "Then generate quizzes.", []), next);
   assert.equal(say(next, "Generate quizzes.", []), next);
 });
+
+test("connecting two new endpoints creates both cards with finite coordinates and one edge", () => {
+  const board = say(empty(), "Connect students to parents.");
+  assert.equal(board.items.length, 2);
+  const [from, to] = board.items;
+  assert.equal(from.text, "Students");
+  assert.equal(to.text, "Parents");
+  for (const item of board.items) {
+    assert.ok(Number.isFinite(item.x) && Number.isFinite(item.y), item.text);
+    assert.ok(item.w > 0 && item.h > 0);
+  }
+  assert.equal(overlap(from, to), false);
+  assert.equal(board.edges.length, 1);
+  assert.equal(board.edges[0].from, from.id);
+  assert.equal(board.edges[0].to, to.id);
+});
+
+test("a named subject in a field swap is found even when an unrelated card is selected", () => {
+  const board = say(empty(), "The book details card needs a name, author and price. Add a shopping list.");
+  const [details, shopping] = board.items;
+  assert.equal(details.text, "Book details card: name; author; price");
+  const next = say(board, "go back to the book details and swap author for writer", [shopping.id]);
+  assert.equal(next.items.find((i) => i.id === details.id)?.text, "Book details card: name; writer; price");
+  assert.equal(next.items.find((i) => i.id === shopping.id)?.text, "Add a shopping list");
+  assert.equal(next.items.length, 2);
+});
+
+test("use X instead of Y keeps settled status and decision kind, and settles a tentative option", () => {
+  const card = (id: string, text: string, kind: string, status: string): Item => ({ id, text, kind, status, color: "#ffffff", x: 0, y: 0, w: 220, h: 96 });
+  const decision = say({ items: [card("a", "PayPal", "decision", "accepted")], edges: [] }, "Use Stripe instead of PayPal.");
+  assert.equal(decision.items[0].text, "Stripe");
+  assert.equal(decision.items[0].kind, "decision");
+  assert.equal(decision.items[0].status, "accepted");
+
+  const proposed = say({ items: [card("a", "PayPal", "note", "proposed")], edges: [] }, "Use Stripe instead of PayPal.");
+  assert.equal(proposed.items[0].text, "Stripe");
+  assert.equal(proposed.items[0].status, "accepted");
+
+  const open = say({ items: [card("a", "PayPal", "question", "open")], edges: [] }, "Use Stripe instead of PayPal.");
+  assert.equal(open.items[0].text, "Stripe");
+  assert.equal(open.items[0].status, "accepted");
+
+  const deferred = say({ items: [card("a", "PayPal", "note", "deferred")], edges: [] }, "Use Stripe instead of PayPal.");
+  assert.equal(deferred.items[0].status, "deferred");
+
+  const accepted = say({ items: [card("a", "PayPal", "note", "accepted")], edges: [] }, "Use Stripe instead of PayPal.");
+  assert.equal(accepted.items[0].text, "Stripe");
+  assert.equal(accepted.items[0].kind, "note");
+  assert.equal(accepted.items[0].status, "accepted");
+});
+
+test("abbreviations and initials do not split sentences", () => {
+  const regions = say(empty(), "The app targets U.S. users.");
+  assert.deepEqual(regions.items.map((i) => i.text), ["App targets U.S. users"]);
+
+  const example = say(empty(), "Add dark mode, e.g. night theme");
+  assert.deepEqual(example.items.map((i) => i.text), ["Add dark mode", "E.g. night theme"]);
+
+  const letters = say(empty(), "Sync data, i.e. backups. Dr. Smith reviews notes. U.K. teams upload files.");
+  assert.deepEqual(letters.items.map((i) => i.text), ["Sync data", "I.e. backups", "Dr. Smith reviews notes", "U.K. teams upload files"]);
+
+  const initials = say(empty(), "J. K. Rowling writes books. Mr. and Mrs. Smith review notes. Add sync etc. and backups.");
+  assert.deepEqual(initials.items.map((i) => i.text), ["J. K. Rowling writes books", "Mr. and Mrs. Smith review notes", "Add sync etc. and backups"]);
+
+  const versus = say(empty(), "Compare iOS vs. Android.");
+  assert.deepEqual(versus.items.map((i) => i.text), ["Compare iOS vs. Android"]);
+});
+
+test("a corrected same-subject restatement updates the card kind along with its status", () => {
+  const board = say(empty(), "Teachers assign quizzes.");
+  const id = board.items[0].id;
+  assert.equal(board.items[0].kind, "action");
+  const next = say(board, "actually should teachers assign quizzes?", [id]);
+  assert.equal(next.items.length, 1);
+  assert.equal(next.items[0].id, id);
+  assert.equal(next.items[0].text, "Should teachers assign quizzes");
+  assert.equal(next.items[0].kind, "question");
+  assert.equal(next.items[0].status, "open");
+  assert.notEqual(next.items[0].color, board.items[0].color);
+});
+
+test("the explicit defer command strips temporal filler from the new card name", () => {
+  const board = say(empty(), "Defer dark mode for now.");
+  assert.equal(board.items.length, 1);
+  assert.equal(board.items[0].text, "Dark mode");
+  assert.equal(board.items[0].status, "deferred");
+  const plain = say(empty(), "Defer the sharing eventually.");
+  assert.equal(plain.items[0].text, "Sharing");
+});
