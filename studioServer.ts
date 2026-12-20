@@ -9,7 +9,7 @@ import { turnGuidance } from "./turnContext.ts";
 import { visualGuidance } from "./visualPlanning.ts";
 import { partialPlan } from "./partialPlan.ts";
 import { modeGuidance } from "./thinkingModes.ts";
-import { requestsLayout } from "./capture.ts";
+import { captureText, requestsLayout } from "./capture.ts";
 import { conceptGuidance } from "./concepts.ts";
 import {
   BRIEF_ENDPOINT,
@@ -319,6 +319,8 @@ async function runStudio(
   signal: AbortSignal,
   preview?: (board: Board) => void,
 ): Promise<{ board: Board; insight: Insight; model: string }> {
+  const cleaned = captureText(request.text);
+  if (cleaned && cleaned !== request.text) request = { ...request, text: cleaned };
   const messages = buildStudioMessages(request);
   const visual = visualGuidance(request);
   const brainstorm = request.mode === "brainstorm" || (request.engine === "nexus" && !request.mode && brainstormGuidance(request));

@@ -1,8 +1,36 @@
 # Offline Spoke evaluation
 
+## Long conversation
+
+Run `npm run -s benchmark -- gallery` to inspect a 50-turn synthetic museum kiosk conversation.
+Append `--local` for the fallback interpreter or `--live` for Nexus through Studio on port 5184
+(up to 100 upstream requests including retries). This case runs separately from `stress`.
+The 22 checks cover proposal status across turns, corrections by item ID, exclusions, privacy,
+read-only recall and the final local and cloud brief inputs. Recall checks require both the expected
+answer term and unchanged items, edges and decision strings. They do not grade every statement
+in an answer. The first live run was held out from development. Subsequent runs are regression tests.
+
+## Conversation stress suite
+
+Run `npm run -s benchmark -- stress` to preview the three synthetic conversations. They are opt-in, including when `--live` is used. Substitute one case ID for `stress` to run just that conversation. Each starts from an empty board.
+
+| Case | Turns | Checks | Focus |
+|---|---:|---:|---|
+| `kiln` | 8 | 11 | Interrupted speech, one editable label, a tentative photo, a personal story, a field swap and a safety rule |
+| `wardrobe` | 12 | 15 | Two loan-period corrections, a topic switch, ambiguous approval, a named choice and a question about the first decision |
+| `birdsong` | 4 | 8 | Switch from notes to a directed three-component diagram, reject an option, approve the diagram |
+
+`npm run -s benchmark -- stress --local` runs the fallback parser and composition rules offline. It does not call an AI model, generate insights, or exercise the UI. The same checks apply to both engines, so missing capabilities appear as failures. `node --test benchmarkStress.test.ts` rescores the [saved Nexus runs](benchmark-results/REPORT.md#conversation-stress-live-nexus-auto) offline and checks controlled failures including a temporary approval, a missing decision, stale visual detail and a reversed edge.
+
+`npm run -s benchmark -- stress --live` requires a configured Studio server at `127.0.0.1:5184`. It makes 24 sequential Studio calls, up to 48 potentially billed upstream requests including format retries. The live path deliberately sends even fragments to test the server guards; the browser may skip those turns. No workspace, recording, handoff delivery or model-based grading is involved. Do not combine `--local` with `--live`.
+
+Stdout is JSON Lines. Each report includes the input turns, boards, insights, checks and timings. A check such as `10.secondCorrection` refers to the one-based turn. A failed check sets exit 1 but does not stop later cases. Execution errors stop the run with exit 2. Inspect failures against the recorded text: checks use terms, item identity, statuses, graph direction, scoped Markdown and cloud brief input, not a general semantic judge. A local timing is not a Nexus measurement.
+
 ## Capture simulations
 
-`npm run benchmark -- concepts` prints a synthetic six-turn rail planner conversation without calling a provider. It is opt-in and not part of the default benchmark run. With a configured Spoke server, `npm run benchmark -- concepts --live` sends the synthetic turns to Nexus Auto (up to 12 upstream requests including format retries, potentially billed). It checks the primary goal, field compression, hesitation, personal evidence, correction by ID, links and the local handoff. The checks look for specific terminology; inspect the returned boards for paraphrases. They do not exercise microphone recognition or rendering.
+`npm run benchmark -- concepts` prints a synthetic six-turn rail planner conversation without calling a provider. It is opt-in and not part of the default benchmark run. With a configured Spoke server, `npm run benchmark -- concepts --live` sends the synthetic turns to Nexus Auto (up to 12 upstream requests including format retries, potentially billed). It checks the primary goal, field compression, hesitation, personal evidence, correction by ID, links, the scoped local handoff and the cloud brief input. The checks look for specific terminology; inspect the returned boards for paraphrases. They do not exercise microphone recognition, rendering or cloud brief generation.
+
+Run `node --experimental-strip-types --test benchmarkConcepts.test.ts` to rescore the [saved rail responses](benchmark-results/rail-concepts-19368d1.json) offline and check that genuine scope leaks still fail. The fixture retains the original scorer's results.
 
 Start Spoke on `127.0.0.1:5184` with `npm run dev`. In another terminal run `npm run simulate:capture`.
 The browser suite also runs these synthetic cases automatically: tentative and retracted ideas, spoken corrections, duplicate turns, manual formatting, deliberate flow creation and phone visibility. `npm test` separately replays previously saved Nexus boards to check that styling preserves the brief.

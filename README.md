@@ -46,7 +46,9 @@ Run `npm run -s benchmark:routing -- 200` for 1,440 deterministic board trials w
 
 Run `npm run -s benchmark:routing -- 200 --extended` for 1,600 additional trials: circular workflows, uneven split/join branches, mixed pinned and automatic handles, bidirectional request/reply links, vertical stages, staggered obstacles, resizing and dragging. `sharedAnchors` counts extra endpoints at an already occupied position on the same card, including intentional manual pins. Drag and resize trials check that distant links stay stable and moving the obstacle back restores the original routes.
 
-`npm run benchmark` lists synthetic inputs offline. With the local server running on port 5184, `npm run benchmark -- --live messy` runs just the three-turn pivot. `npm run benchmark -- --live` runs all six cases (34 Studio turns; provider usage may be billed). Other case names are `memory`, `ideas`, `integrity`, `visual`, and `speed`. No saved workspace, audio, publishing or delivery is used.
+`npm run benchmark` lists synthetic inputs offline. With the local server running on port 5184, `npm run benchmark -- --live messy` runs just the three-turn pivot. `npm run benchmark -- --live` runs the six default cases (34 Studio turns; provider usage may be billed). Other default case names are `memory`, `ideas`, `integrity`, `visual`, and `speed`. No saved workspace, audio, publishing or delivery is used.
+
+The [conversation stress suite](EVALUATION.md#conversation-stress-suite) is separate. Preview it with `npm run benchmark -- stress` or test the fallback with `npm run benchmark -- stress --local`. Live runs require explicit `--live`.
 
 Use `npm run -s benchmark -- --live` for JSON lines on stdout, one per completed scenario. Each includes the returned boards and insights for manual review, heuristic checks, and elapsed Studio round-trip times including any format fallback. This is not speech-to-paint latency. Treat p95 from small samples as descriptive only. Exit 1 flags failed checks; exit 2 stops on an execution failure.
 

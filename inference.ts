@@ -23,7 +23,7 @@ export type Patch =
   | { op: "defer"; id: string }
   | { op: "reject"; id: string }
   | { op: "supersede"; id: string; text: string; kind?: Kind; status?: Status }
-  | { op: "group"; ids: string[]; ungroup?: boolean }
+  | { op: "group"; ids: string[]; ungroup?: boolean; name?: string }
   | { op: "question"; id?: string; text?: string; after?: string; ref?: string }
   | { op: "decision"; id?: string; text?: string; after?: string; ref?: string };
 
@@ -92,7 +92,7 @@ export const PATCH_SCHEMA: Record<string, unknown> = {
           opSchema("defer", { id: ID_SCHEMA }, ["id"]),
           opSchema("reject", { id: ID_SCHEMA }, ["id"]),
           opSchema("supersede", { id: ID_SCHEMA, text: TEXT_SCHEMA, kind: KIND_SCHEMA, status: STATUS_SCHEMA }, ["id", "text"]),
-          opSchema("group", { ids: { type: "array", minItems: 1, maxItems: 50, items: ID_SCHEMA }, ungroup: { type: "boolean" } }, ["ids"]),
+          opSchema("group", { ids: { type: "array", minItems: 1, maxItems: 50, items: ID_SCHEMA }, ungroup: { type: "boolean" }, name: { type: "string", maxLength: 40 } }, ["ids"]),
           opSchema(
             "question",
             { id: ID_SCHEMA, text: TEXT_SCHEMA, after: ID_SCHEMA, ref: { type: "string", minLength: 1, maxLength: 64 } },
@@ -299,6 +299,8 @@ function parseOp(raw: unknown): Patch[] {
       const ungroup = op === "ungroup" || raw.ungroup === true;
       const patch: Extract<Patch, { op: "group" }> = { op: "group", ids };
       if (ungroup) patch.ungroup = true;
+      const name = readOptionalText(firstPresent(raw, ["name", "label", "title"]), 40);
+      if (name && !ungroup) patch.name = name;
       return [patch];
     }
     case "question":
@@ -1091,7 +1093,11 @@ function applyGroup(ctx: ApplyCtx, patch: Extract<Patch, { op: "group" }>): void
   }
   if (members.length < 2) return;
   const existing = members.find((member) => member.group)?.group;
-  const groupId = existing ?? "g" + ctx.nextGroup++;
+  const slug = patch.name?.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 32);
+  const taken = (id: string) => ctx.items.some((item) => item.group === id && !members.includes(item));
+  const named = slug && !/^g\d+$/.test(slug) ? (taken(slug) ? `${slug}-${ctx.nextGroup++}` : slug) : undefined;
+  const generic = existing && /^g\d+$/.test(existing);
+  const groupId = (generic && named) || existing || named || "g" + ctx.nextGroup++;
   for (const member of members) {
     if (member.group !== groupId) {
       member.group = groupId;

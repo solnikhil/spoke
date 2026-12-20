@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { revisedWords } from './speechDraft.ts';
 
 export function newSession() {
   return { start: 0, words: 0, levels: [] as number[] };
@@ -36,6 +37,12 @@ export function VoiceBar({ session, draft, voice, children }: {
   const seconds = useElapsed(session, true);
   const wave = useRef<HTMLSpanElement>(null);
   const caption = useRef<HTMLSpanElement>(null);
+  const heard = useRef({ draft: '', marks: new Set<number>() });
+  if (heard.current.draft !== draft) {
+    heard.current = { draft, marks: draft ? revisedWords(heard.current.draft, draft, heard.current.marks) : new Set() };
+  }
+  const marks = heard.current.marks;
+  const words = draft.split(/(\s+)/);
   useEffect(() => {
     const el = caption.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -60,7 +67,20 @@ export function VoiceBar({ session, draft, voice, children }: {
       </span>
       <span className="record-source">Listening · {voice}</span>
     </div>
-    <span ref={caption} className={`heard${draft ? '' : ' is-empty'}`} role="status">{draft || 'Speak a thought or a command…'}</span>
+    <span ref={caption} className={`heard${draft ? '' : ' is-empty'}`} role="status">{draft
+      ? marks.size
+        ? (() => {
+            let index = -1;
+            return words.map((part, key) => {
+              if (!part.trim()) return part;
+              index++;
+              return marks.has(index)
+                ? <mark key={key} className="unsure" title="The recognizer changed this word while you spoke; it may be misheard">{part}</mark>
+                : part;
+            });
+          })()
+        : draft
+      : 'Speak a thought or a command…'}</span>
     {children}
   </div>;
 }

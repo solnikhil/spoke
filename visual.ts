@@ -22,6 +22,46 @@ export function visualOf(n: Item): Visual | undefined {
   return v && typeof v === 'object' ? v : undefined;
 }
 
+const SOFTWARE = /\b(?:api|apis|service|services|server|servers|backend|back-end|frontend|worker|workers|queue|queues|database|db|cache|cli|command|terminal|shell|pipeline|job|jobs|cron|webhook|webhooks|endpoint|endpoints|function|lambda|sdk|socket|stream|gateway|auth|notification|notifications|indexer|recorder|engine|model|bot|script|scheduler|storage|bucket|broker|proxy|microservice|lambda|container|cluster|search api)\b/i;
+const FIELD_TEXT = /^([^:;\n]{1,48}):\s*(.+;.+)$/;
+
+function normalLine(text: string) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/**
+ * How an item should be shown: "Home screen: Map; Search bar; Tool card: photo; Tool card: walking time" becomes the title
+ * "Home screen" with one body line per field (repeated prefixes merged), and a terminal shape is kept only for software.
+ */
+export function displayItem<T extends Item>(item: T): T {
+  const v = visualOf(item);
+  if (!v) return item;
+  let visual = v;
+  let text = item.text;
+  if (visual.shape === 'terminal' && !SOFTWARE.test(text)) visual = { ...visual, shape: 'card' };
+  const match = ['screen', 'card', 'table', 'database', 'terminal', 'note', 'person'].includes(visual.shape) ? FIELD_TEXT.exec(text) : null;
+  if (match) {
+    const parts: string[] = [];
+    let prefix = '';
+    for (const raw of match[2].split(/\s*;\s*/)) {
+      const part = raw.trim();
+      if (!part) continue;
+      const inner = /^([^:]{1,32}):\s*(.+)$/.exec(part);
+      if (inner && inner[1] === prefix && parts.length) parts[parts.length - 1] += `, ${inner[2]}`;
+      else parts.push(part);
+      prefix = inner ? inner[1] : '';
+    }
+    const seen = new Set(parts.map(normalLine));
+    const extra = (visual.lines ?? []).filter(line => {
+      const key = normalLine(line);
+      return key && !seen.has(key) && ![...seen].some(entry => entry.includes(key)) && key !== normalLine(match[1]);
+    });
+    text = match[1].trim();
+    visual = { ...visual, lines: [...parts, ...extra].slice(0, 12) };
+  }
+  return visual === v && text === item.text ? item : { ...item, text, visual };
+}
+
 export function uiFont(px: number, weight = 500): string {
   return `${weight} ${px}px "DM Sans Variable", "DM Sans", system-ui, sans-serif`;
 }
@@ -1298,7 +1338,8 @@ function flowTitle(v: Visual) {
   return ['screen', 'table', 'terminal', 'database'].includes(v.shape) || (['note', 'person', 'card'].includes(v.shape) && v.lines?.some(Boolean));
 }
 
-export function titleHeight(c: CanvasRenderingContext2D, item: Item) {
+export function titleHeight(c: CanvasRenderingContext2D, shown: Item) {
+  const item = displayItem(shown);
   const v = item.visual;
   if (!v || !flowTitle(v)) return item.h;
   let height = item.h;

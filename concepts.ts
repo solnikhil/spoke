@@ -1,12 +1,26 @@
 import type { Patch } from './inference.ts';
 import type { StudioPlan } from './studio.ts';
 
+export function unresolvedChoice(text: string) {
+  const words = text.toLowerCase().replace(/[.,;:!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const choice = words.replace(/^(?:(?:yeah|yes|yep|okay|ok|well|maybe|probably) )+/, '');
+  return /^(?:one of (?:those|these|them)|either one)(?: i guess)?$/.test(choice) ||
+    /^(?:(?:one of (?:those|these|them)|either one)(?: i guess)? )?(?:(?:i|we) (?:have not|haven['’]?t) (?:decided|chosen)|(?:i['’]?m |we['’]?re )?not sure)(?: which(?: one)?)?(?: yet)?$/.test(choice);
+}
+
+export function pastExperience(text: string) {
+  return (/^i once (?:lost|broke|saw|had|forgot|went|missed|dropped|visited)\b[^.!?;,]*[.!]?$/i.test(text.trim()) ||
+    /^i (?:[a-z]+ed|lost|broke|saw|had|forgot|went)\b[^.!?;,]*\b(?:yesterday|last (?:night|week|month|year|summer|winter|spring|fall|autumn)|\d+ (?:days?|weeks?|months?|years?) ago)[.!]?$/i.test(text.trim())) &&
+    !/\b(?:decided|chose|confirmed|approved|agreed|committed|want|need|must|should|let['’]?s|add|make|build|show|keep|ship|so)\b/i.test(text);
+}
+
 export const conceptGuidance = [
   'For ordinary conversation, capture concepts, not sentences. Use kind "goal" for the core product promise, not a generic root. If it changes, edit its id. Do not repeat it as a decision.',
-  'Use {"op":"fields","subject":"Trip overview","fields":["Destination","Departure time","Platform"],"status":"accepted","ref":"n1"} for several stated properties of ONE thing. This creates ONE editable feature. Use only fields with the same commitment. Put uncertain fields in a separate proposed feature, never inside an accepted list. Independent actions, constraints, links, and explicitly separate items stay separate.',
-  'To revise that feature use {"op":"fields","id":"i3","subject":"Trip overview","fields":["Destination","Arrival time","Platform"]}. Supply the complete updated list, keeping unchanged fields. A revision retains the current approval status. Keep proposed changes separate. Never use a visual or an edge to store a required field.',
-  'Use {"op":"evidence","text":"Traveler missed a connection last week"} for a personal example or supporting observation. It goes to considerations only, not summary, decisions, or requirements. A turn can contain both evidence and a separate explicit product request. Do not invent either.',
+  'Use {"op":"fields","subject":"Book details","fields":["Title","Author","Edition"],"status":"accepted","ref":"n1"} for several stated properties of ONE thing. This creates ONE editable feature. Use only fields with the same commitment. Put uncertain fields in a separate proposed feature, never inside an accepted list. Independent actions, constraints, links, and explicitly separate items stay separate.',
+  'To revise an existing feature use its actual board id, for example {"op":"fields","id":"i3","subject":"Book details","fields":["Title","Author","Publisher","Year"]}. Supply the complete updated list, keeping unchanged fields. A revision retains the current approval status. Keep proposed changes separate. Never use a visual or an edge to store a required field.',
+  'Use {"op":"evidence","text":"Reader owns two copies of the same book"} for a personal example or supporting observation. It goes to considerations only, not summary, decisions, or requirements. A turn can contain both evidence and a separate explicit product request. Do not invent either.',
   'Hesitation is not approval. Correct names or prices in place. Keep an explicit negative constraint. Return layout:[] for ordinary notes.',
+  'When the speaker confirms one option and leaves another undecided, edit only the chosen option. An undecided proposal stays proposed, not open. Reserve open for explicit questions.',
 ].join('\n');
 
 const shortText = { type: 'string', minLength: 1, maxLength: 64 };
@@ -33,9 +47,22 @@ function phrase(value: unknown, limit = 64) {
   return text;
 }
 
-function conceptText(subject: string, fields: string[]) {
+export function conceptText(subject: string, fields: string[]) {
   const unique = [...new Set(fields)];
   return `${subject}: ${unique.join('; ')}`;
+}
+
+export function spokenFields(sentence: string) {
+  const text = sentence.replace(/[.!]+$/, '');
+  if (text.length > 400 || !text.includes(',') || /[?:;]|\b(?:maybe|could|might|perhaps|possibly|unless|not|never|only|optional|or|separate|instead)\b/i.test(text)) return;
+  const match = /^the ([\w -]{1,56} (?:card|label|panel|form|page|view|summary|profile|overview)) (?:needs|shows|must show|should show) (.+)$/i.exec(text)
+    ?? /^for each ([\w -]{1,56}) show (.+)$/i.exec(text);
+  if (!match) return;
+  const fields = match[2].replace(/ together$/i, '').split(/,\s*(?:and\s+)?|\s+and\s+/i)
+    .map(field => field.trim().replace(/^(?:the|an?) /i, ''));
+  if (fields.length < 3 || fields.length > 12 || fields.some(field =>
+    !/^[\w-]+(?: [\w-]+){0,2}$/.test(field) || /^(?:add|allow|use|show|remove|send|reject|defer|keep|we|i)\b/i.test(field))) return;
+  return conceptText(match[1], fields);
 }
 
 export function readConcept(raw: unknown, evidence: string[]): unknown[] {

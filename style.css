@@ -2976,3 +2976,5 @@ kbd {
     font-size: 11px;
   }
 }
+
+.heard mark.unsure { background: none; color: inherit; text-decoration: underline dotted #c26b1f; text-decoration-thickness: 2px; text-underline-offset: 3px; }

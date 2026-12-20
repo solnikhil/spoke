@@ -12,6 +12,7 @@ import {
   accentOf,
   centeredText,
   drawGlyph,
+  displayItem,
   drawVisual,
   mixHex,
   rrPath,
@@ -257,7 +258,8 @@ function openDot(c: CanvasRenderingContext2D, n: Item): void {
   c.fill();
 }
 
-export function drawItem(c: CanvasRenderingContext2D, topLeft: Item, ghost = false, editing = false): void {
+export function drawItem(c: CanvasRenderingContext2D, shown: Item, ghost = false, editing = false): void {
+  const topLeft = editing ? shown : displayItem(shown);
   const n: Item = { ...topLeft, x: topLeft.x + topLeft.w / 2, y: topLeft.y + topLeft.h / 2 };
   const kind = n.kind || 'card';
   const status = n.status || 'accepted';
@@ -297,6 +299,18 @@ export function drawItem(c: CanvasRenderingContext2D, topLeft: Item, ghost = fal
       }
     }
     if (!pending && !cut && n.presentation === 'loose' && kind === 'constraint') {
+      const box = labelLayout(c, n);
+      const width = Math.min(n.w, box.content + 24);
+      const height = Math.min(n.h, box.height + 16);
+      const left = n.x - n.w / 2;
+      const top = n.y + box.dy - height / 2;
+      c.beginPath();
+      c.roundRect(left - 2, top - 2, width + 6, height + 4, 8);
+      c.fillStyle = '#fdf0e6';
+      c.fill();
+      c.strokeStyle = 'rgba(215,121,57,.35)';
+      c.lineWidth = 1;
+      c.stroke();
       c.strokeStyle = '#d77939';
       c.lineCap = 'round';
       c.lineWidth = 3;

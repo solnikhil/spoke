@@ -917,7 +917,7 @@ function studioBody(overrides: Record<string, unknown> = {}): Record<string, unk
   return {
     board: { items: [item("i1", "Teachers assign quizzes", { x: 0, y: 0 })], edges: [] },
     selected: ["i1"],
-    text: "Students upload notes after that",
+    text: "Students upload notes after that, then parents review notes",
     context: ["we are building a classroom notes app"],
     engine: "nexus",
     preview: false,
@@ -1033,10 +1033,18 @@ test("studio streams a Nexus plan into patches, layout and insight", async () =>
   assert.equal(call.body.response_format.json_schema.name, "spoke_studio_plan");
   assert.equal(call.body.messages[0].role, "system");
   const sent = JSON.parse(call.body.messages[1].content);
-  assert.equal(sent.speech, "Students upload notes after that");
+  assert.equal(sent.speech, "Students upload notes after that, then parents review notes");
   assert.deepEqual(sent.selected, ["i1"]);
   assert.equal(sent.items[0].id, "i1");
   assert.equal(sent.preview, false);
+});
+
+test("Studio sends only the surviving request after a same-turn retraction", async () => {
+  upstreamCalls = [];
+  upstreamHandler = async () => nexusStream(studioPlanJson({ patches: [], layout: [] }));
+  const result = await post(STUDIO_ENDPOINT, studioBody({ text: "What about medals? Nah, skip medals for now. Never send rankings." }));
+  assert.equal(result.status, 200);
+  assert.equal(JSON.parse(upstreamCalls[0].body.messages[1].content).speech, "Never send rankings.");
 });
 
 test("Nexus fields use one editable feature and keep evidence and tentative fields out of scope", async () => {
@@ -1124,7 +1132,7 @@ test("a burst of patches delivers its latest preview before the next upstream ch
   const response = await realFetch(base + STUDIO_ENDPOINT, {
     method: "POST",
     headers: { origin: base, "x-spoke-handoff": "1", "content-type": "application/json", accept: "application/x-ndjson" },
-    body: JSON.stringify(studioBody()), signal: AbortSignal.timeout(3000),
+    body: JSON.stringify(studioBody({ text: "First, second, third" })), signal: AbortSignal.timeout(3000),
   });
   const sizes: number[] = [];
   const result = await readStudioStream(response, new AbortController().signal, board => {
@@ -1226,7 +1234,7 @@ test("studio uses Gemini with schema, configurable model and safe fallback", asy
     assert.equal(call.body.generationConfig.responseMimeType, "application/json");
     assert.deepEqual(call.body.generationConfig.responseSchema, GEMINI_STUDIO_SCHEMA);
     assert.equal(call.body.systemInstruction.parts[0].text, STUDIO_SYSTEM);
-    assert.equal(JSON.parse(call.body.contents[0].parts[0].text).speech, "Students upload notes after that");
+    assert.equal(JSON.parse(call.body.contents[0].parts[0].text).speech, "Students upload notes after that, then parents review notes");
 
     upstreamCalls = [];
     const seen: string[] = [];

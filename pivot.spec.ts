@@ -788,13 +788,13 @@ test('a typed correction to local restaurant discovery retires the delivery goal
 
   await showTab(panel, 'Outline');
   await expect(panel.locator('.outline-text')).toHaveText(PIVOT_BOARD.items.map((item) => item.text));
-  const oldGoalRow = panel.locator('.outline-item').filter({ hasText: 'Food delivery from local restaurants' });
+  const oldGoalRow = panel.locator('.outline-item').filter({ has: page.locator('.outline-text', { hasText: 'Food delivery from local restaurants' }) });
   await expect(oldGoalRow.locator('.outline-meta')).toContainText('Rejected');
   await expect(oldGoalRow.locator('.outline-meta')).toContainText('Goal');
-  const newGoalRow = panel.locator('.outline-item').filter({ hasText: 'Local restaurant discovery' });
+  const newGoalRow = panel.locator('.outline-item').filter({ has: page.locator('.outline-text', { hasText: 'Local restaurant discovery' }) });
   await expect(newGoalRow.locator('.outline-meta')).toContainText('Accepted');
   await expect(newGoalRow.locator('.outline-meta')).toContainText('Goal');
-  const swipeRow = panel.locator('.outline-item').filter({ hasText: 'Swipe to save a place' });
+  const swipeRow = panel.locator('.outline-item').filter({ has: page.locator('.outline-text', { hasText: 'Swipe to save a place' }) });
   await expect(swipeRow.locator('.outline-meta')).toContainText('Proposed');
   await expect(swipeRow.locator('.outline-meta')).toContainText('Feature');
   await expect(swipeRow.locator('.status-dot')).toHaveAttribute('data-status', 'proposed');

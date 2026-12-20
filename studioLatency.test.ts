@@ -130,7 +130,7 @@ function studioBody(overrides: Record<string, unknown> = {}): Record<string, unk
   return {
     board: { items: [item("i1", "Teachers assign quizzes", { x: 0, y: 0 })], edges: [] },
     selected: ["i1"],
-    text: "Students upload notes after that",
+    text: "Students upload notes after that, then parents review notes",
     context: ["we are building a classroom notes app"],
     engine: "nexus",
     preview: false,

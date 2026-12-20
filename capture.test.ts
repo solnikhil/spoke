@@ -28,10 +28,10 @@ test('legacy Nexus sibling fields compress before insertion without eating refer
     assert.equal(brief(board, 'Project', 'Build', []), brief(result, 'Project', 'Build', []));
     assert.equal(scope(board, []).items.length, 1);
   }
-  assert.equal(capturePlan({ ...request, text: 'Separate these fields' }, plan).patches.length, 4);
+  assert.equal(capturePlan({ ...request, text: 'Separate these fields', context: [text] }, plan).patches.length, 4);
   assert.equal(capturePlan({ ...request, text: 'Draw a dashboard' }, plan).patches.length, 4);
   const linked: StudioPlan = { ...plan, patches: [...plan.patches, { op: 'connect', from: 'balance', to: 'bills', label: 'funds' }] };
-  const graph = applyStudioPlan(blank, capturePlan({ ...request, text: 'Balance funds bills' }, linked)).board;
+  const graph = applyStudioPlan(blank, capturePlan({ ...request, text: 'Balance funds bills', context: [text] }, linked)).board;
   assert.equal(graph.items.length, 4);
   assert.equal(graph.edges.length, 1);
 });
@@ -85,7 +85,8 @@ test('Nexus can remember personal evidence without turning it into scope or bloc
     assert.doesNotMatch(brief(result.board, 'Project', 'Build', []), /personal accounts/);
     if (!preview) assert.ok(result.insight.considerations.includes(evidence));
   }
-  const mixed = capturePlan({ ...request, text: 'I have seven accounts, so add an account summary.' }, plan);
+  const mixed = capturePlan({ ...request, text: 'I have seven accounts, so add an account summary.' },
+    { ...plan, patches: [{ op: 'add', kind: 'feature', status: 'accepted', text: 'Account summary', ref: 'new' }] });
   assert.equal(mixed.patches.length, 1);
 });
 

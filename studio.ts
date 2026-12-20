@@ -12,8 +12,8 @@ import { isNegated, restatementRelation, scope } from "./model.ts";
 import type { Board, Edge, Item } from "./model.ts";
 import { readStudioStream } from "./studioStream.ts";
 import type { ThinkingMode } from "./thinkingModes.ts";
-import { requestsLayout, unfinishedThought } from "./capture.ts";
-import { compressFields, conceptSchemas, fieldList, readConcept } from "./concepts.ts";
+import { captureText, requestsLayout } from "./capture.ts";
+import { compressFields, conceptSchemas, fieldList, pastExperience, readConcept } from "./concepts.ts";
 import { retired } from "./workingBoard.ts";
 
 export type Engine = "nexus" | "gemini";
@@ -451,6 +451,7 @@ export function parseStudioPlan(content: string): StudioPlan {
   }
   const insight = normalizeInsight(parsed.insight);
   delete insight.evidence;
+  if (/^(?:x|n\/a|tbd|[-.]+)$/i.test(insight.summary)) insight.summary = "";
   const rawConfidence = parsed.confidence;
   const confidence =
     typeof rawConfidence === "number" && Number.isFinite(rawConfidence)
@@ -770,8 +771,19 @@ export function parseBriefResponse(value: unknown): { brief: string; model: stri
   }
 }
 
+function preservePending(request: StudioRequest, plan: StudioPlan): StudioPlan {
+  const pending = [...request.text.matchAll(/\b(?:leave|keep)\s+(?:the\s+)?([^.!?;,]{1,100}?)\s+(?:undecided|tentative|unconfirmed|as a proposal)\b/gi)];
+  if (!pending.length) return plan;
+  const words = (label: string) => ` ${label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const untouched = new Set(request.board.items.filter(item => item.status === "proposed" &&
+    pending.some(match => words(item.text).includes(words(match[1])))).map(item => item.id));
+  return { ...plan, patches: plan.patches.filter(patch => !("id" in patch && patch.id && untouched.has(patch.id))) };
+}
+
+const tentativeStart = /^(?:(?:and|or) )?(?:maybe|perhaps|possibly|what if|what about|how about|we could|we might)\b/i;
+
 function guardCommitment(request: StudioRequest, plan: StudioPlan): StudioPlan {
-  const text = request.text.trim().replace(/[.!?]+$/, "");
+  const text = request.text.trim().replace(/[.!?]+\s+(?:i['’]?m )?not sure[.!?]*$/i, "").replace(/[.!?]+$/, "");
   if (/[;!?]|\.\s|\b(?:but|must|definitely|approve|confirm|decided|let's)\b/i.test(text)) return plan;
   const decisions = request.board.insight?.decisions ?? [];
   const observation = /^(?:(?:and|well|personally|for example|actually)[, ]+)*i (?:don['’]t (?:even )?know|have (?!to\b)|had |use |used to |often |always |sometimes |once |noticed |forgot )/i;
@@ -782,7 +794,7 @@ function guardCommitment(request: StudioRequest, plan: StudioPlan): StudioPlan {
     return { ...plan, patches: [], layout: [], evidence: [...(plan.evidence ?? []), ...notes],
       insight: { ...plan.insight, decisions } };
   }
-  if (!/^(?:and )?(?:maybe|perhaps|possibly|what if|what about|how about|we could|we might)\b/i.test(text)) return plan;
+  if (!tentativeStart.test(text)) return plan;
   const patches = plan.patches.flatMap((patch): Patch[] => {
     if (patch.op === "decision") {
       if (patch.id || !patch.text) return [];
@@ -801,23 +813,157 @@ function guardCommitment(request: StudioRequest, plan: StudioPlan): StudioPlan {
   return { ...plan, patches, insight: { ...plan.insight, decisions } };
 }
 
+function explicitPath(request: StudioRequest, plan: StudioPlan): StudioPlan {
+  const chain = request.text.replace(/[.!]$/, "").replace(/^(?:(?:please|can you|could you|let's|just) )*(?:(?:draw|map|diagram|sketch) )?(?:the )?(?:(?:system|backend|software) )?architecture(?: diagram)?:\s*/i, "");
+  if (/^(?:draw|map|diagram|sketch|architecture|please|can you|could you)\b/i.test(chain)) return plan;
+  const key = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
+  const names = chain.split(/\s*(?:->|=>|\u2192)\s*/).map(key);
+  if (names.length < 2 || new Set(names).size !== names.length ||
+    names.some(name => !/^[\p{L}\p{N}][\p{L}\p{N} _/-]{0,63}$/u.test(name) || /\b(?:and|also|then|with|plus|include|add)\b/.test(name))) return plan;
+  const endpoints = new Map<string, number>();
+  for (const item of request.board.items) {
+    const index = names.indexOf(key(item.text));
+    if (index >= 0 && !retired(item)) endpoints.set(item.id, index);
+  }
+  const placements = new Set<string>();
+  const patches = plan.patches.filter(patch => {
+    if (patch.op === "add") {
+      const index = names.indexOf(key(patch.text));
+      if (index < 0) return false;
+      if (patch.ref) {
+        endpoints.set(patch.ref, index);
+        placements.add(patch.ref);
+      }
+      return true;
+    }
+    if (patch.op !== "connect") return false;
+    const from = endpoints.get(patch.from);
+    return from !== undefined && endpoints.get(patch.to) === from + 1;
+  });
+  return { ...plan, patches, layout: plan.layout.filter(row => placements.has(row.id)) };
+}
+
+const GROUND_STOP = new Set(("the and for with that this from into onto over under then than they them their there these those what when where which while who whom whose why how are was were been being have has had having will would could should can may might must shall our ours your yours its it's also just very really some any all each every more most less much many few one two three not but nor yet about above below after before again only own same such too off out per via let lets let's okay yeah well like want need needs make makes made get gets got use uses used add adds new now way thing things stuff kind sort maybe perhaps actually wait sorry instead please idea ideas").split(" "));
+
+export function groundWords(text: string): string[] {
+  return (text.toLowerCase().replace(/[’']/g, "").match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter(word => (word.length >= 3 || /^\d+$/.test(word)) && !GROUND_STOP.has(word))
+    .map(word => word.length > 4 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word)
+    .map(word => word.slice(0, 5));
+}
+
+/** Share of the item's content words that the speaker said; words only on the board count half. */
+export function groundedShare(text: string, corpus: Set<string>, board: Set<string> = new Set()): number {
+  const words = groundWords(text);
+  if (!words.length) return 1;
+  return words.reduce((sum, word) => sum + (corpus.has(word) ? 1 : board.has(word) ? 0.5 : 0), 0) / words.length;
+}
+
+function speechCorpus(request: StudioRequest): Set<string> {
+  const recent = request.context.filter(line => !/^\s*(?:spoke|assistant|studio|ai|system)\s*:/i.test(line)).slice(-2);
+  return new Set(groundWords([request.text, ...recent].join(" ")));
+}
+
+function boardCorpus(request: StudioRequest): Set<string> {
+  return new Set(groundWords(request.board.items.filter(item => !retired(item)).map(item => item.text).join(" ")));
+}
+
+/** Ordinary capture may only add what the speaker said: drop new nodes Nexus made up, with their links. */
+export function groundAdditions(request: StudioRequest, plan: StudioPlan): StudioPlan {
+  if (!request.text.trim()) return plan;
+  const corpus = speechCorpus(request);
+  const known = boardCorpus(request);
+  const dropped = new Set<string>();
+  let removed = 0;
+  const patches = plan.patches.filter(patch => {
+    const fresh = patch.op === "add" || ((patch.op === "question" || patch.op === "decision") && !patch.id && patch.text);
+    if (!fresh) return true;
+    const text = "text" in patch && patch.text ? patch.text : "";
+    if (groundedShare(text, corpus, known) >= 0.5) return true;
+    if ("ref" in patch && patch.ref) dropped.add(patch.ref);
+    removed++;
+    return false;
+  });
+  if (!removed) return plan;
+  const kept = patches.filter(patch => patch.op !== "connect" || (!dropped.has(patch.from) && !dropped.has(patch.to)))
+    .map(patch => patch.op === "add" && patch.after && dropped.has(patch.after) ? { ...patch, after: undefined } : patch);
+  return { ...plan, patches: kept, layout: plan.layout.filter(row => !dropped.has(row.id)) };
+}
+
+const AGENT_HANDOFF = /\b(?:send|hand ?(?:it |this |that )?off|ship|pass)\b[^.!?]*\bto (?:my )?(?:t ?3|t three|tea three|cursor|claude(?: code)?|codex)(?: code)?\b/i;
+
+/** "Send … to T3 Code" is an app command, never board content. */
+export function isAgentHandoff(text: string): boolean {
+  return AGENT_HANDOFF.test(text);
+}
+
+function groupName(text: string): string | undefined {
+  const match = /\bgroup\s+(?:everything|all(?: the)?(?: \w+)?|the (?:\w+ )?(?:notes|items|cards|ideas|stuff|things))?\s*(?:about|on|for|related to|around|under)\s+(?:the\s+)?([^.,;!?]{2,40}?)(?:\s+(?:together|into (?:a|one) group|in (?:a|one) group))?[.!?]*$/i.exec(text) ??
+    /\bgroup\s+(?:the\s+)?([^.,;!?]{2,40}?)\s+(?:stuff|notes|items|cards|rules|ideas|things)\s+together\b/i.exec(text);
+  return match?.[1]?.trim();
+}
+
+function recallOnly(request: StudioRequest): boolean {
+  const text = request.text.trim();
+  return !request.mode && /^(?:(?:but|and|so|okay|ok|wait|hmm+|um+|uh+|sorry|actually|remind me)[,\s]+)*(?:why (?:did|do|have) we|what (?:was (?:our|the) (?:reason|rationale)|is the current|(?:[\w-]+ )?did we)|remind me (?:why|what|which|when)|which [\w-]+ did we)\b[^.!?;]*[.?!]?$/i.test(text) &&
+    !/(?:\b(?:then|also)\b|(?:\band|,)\s+(?:please |now )?(?:add|make|change|set|update|draw|remove|replace|delete|move|switch|use|keep|confirm|reject)\b)/i.test(text);
+}
+
 export function capturePlan(request: StudioRequest, plan: StudioPlan, visualRequest = false): StudioPlan {
-  if (unfinishedThought(request.text)) {
+  if (recallOnly(request)) {
+    const insight = { ...(request.board.insight ?? emptyInsight()) };
+    insight.answer = plan.insight.answer || "I couldn't find an answer in the current project.";
+    return { patches: [], layout: [], insight, confidence: plan.confidence };
+  }
+  if (request.text && isAgentHandoff(request.text)) {
     return { patches: [], layout: [], insight: request.board.insight ?? emptyInsight(), confidence: 1 };
   }
+  if (request.text && !captureText(request.text)) {
+    return { patches: [], layout: [], insight: request.board.insight ?? emptyInsight(), confidence: 1 };
+  }
+  if (pastExperience(request.text)) {
+    const evidence = plan.evidence?.length ? plan.evidence : [request.text.trim().slice(0, 400)];
+    return { patches: [], layout: [], evidence, insight: emptyInsight(), confidence: plan.confidence };
+  }
+  if (/\b(?:approve|confirm|accept)\b[^.!?]*\bas (?:drawn|shown|sketched)\b/i.test(request.text) &&
+    !/\b(?:add|create|record|write|rename|replace|draw|include|also)\b/i.test(request.text)) {
+    const patches = plan.patches.flatMap((patch): Patch[] => {
+      if (patch.op === "reject" || patch.op === "defer") return [patch];
+      if (patch.op === "decision" && patch.id) return [{ op: "edit", id: patch.id, status: "accepted" }];
+      if (patch.op === "edit" && patch.status) return [{ op: "edit", id: patch.id, status: patch.status }];
+      return [];
+    });
+    plan = { ...plan, patches, layout: [] };
+  }
+  plan = preservePending(request, plan);
+  if (request.mode === "architect") plan = explicitPath(request, plan);
   const structured = visualRequest || requestsLayout(request.text) ||
     request.mode === "architect" || request.mode === "design" || request.mode === "brainstorm";
   if (!structured && request.engine === "nexus" && request.text) {
     plan = compressFields(guardCommitment(request, plan), request.text);
   }
-  const grouping = /^(?:(?:please|can you|could you|just) )*(?:group|ungroup|regroup)\b/i.test(request.text);
-  const patches = grouping ? plan.patches : plan.patches.filter(patch => patch.op !== "group").map(patch =>
+  if (!structured && request.text) plan = groundAdditions(request, plan);
+  const grouping = /^(?:(?:please|can you|could you|just|now|okay|ok|and|so) )*(?:group|ungroup|regroup)\b/i.test(request.text);
+  const named = grouping ? groupName(request.text) : undefined;
+  const chained = new Set(request.board.edges.filter(edge => /^(?:then|next|after(?:wards)?|followed by|leads? to|goes to|continues to)$/i.test((edge.label ?? "").trim()))
+    .flatMap(edge => [edge.from, edge.to]));
+  const patches = grouping ? plan.patches.map(patch => {
+    if (patch.op !== "group" || patch.ungroup) return patch;
+    const ids = /\b(?:flow|steps|diagram|architecture)\b/i.test(request.text) ? patch.ids : patch.ids.filter(id => !chained.has(id));
+    return { ...patch, ids, ...(!patch.name && named && { name: named }) };
+  })
+    : plan.patches.filter(patch => patch.op !== "group").map(patch =>
     patch.op === "add" && patch.group ? { ...patch, group: undefined } : patch);
   if (structured || !request.text) return { ...plan, patches };
   const existing = new Set(request.board.items.map(item => item.id));
-  const linked = /\b(?:then|next|first|before|after|depends? on|requires?|needs?|triggers?|sends?|leads? to|flows? to|connect|link|arrow|belongs? to|part of|contains?|includes?)\b/i.test(request.text);
-  const grounded = linked ? patches : patches.filter(patch => patch.op !== 'connect' ||
-    (patch.label && !/^(?:and|also|has|includes?|contains?|related to|relates to|part of|connects to|next|then)$/i.test(patch.label.trim())));
+  const linked = /\b(?:then|next|first|before|after|between|in between|insert|applies? to|governs?|depends? on|requires?|needs?|triggers?|sends?|leads? to|flows? to|connect|link|arrow|belongs? to|part of|contains?|includes?)\b/i.test(request.text);
+  const tentative = tentativeStart.test(request.text);
+  const flowSteps = new Set(request.board.edges.filter(edge => /^(?:then|next|after(?:wards)?|followed by|leads? to|goes to|continues to)$/i.test((edge.label ?? "").trim()))
+    .flatMap(edge => [edge.from, edge.to]));
+  const ruleLink = (patch: Patch) => patch.op === "connect" && /^(?:applies to|constrains|governs|limits|rule for)$/i.test((patch.label ?? "").trim());
+  const sequenced = patches.filter(patch => !ruleLink(patch) || (patch.op === "connect" && (flowSteps.has(patch.from) || flowSteps.has(patch.to))));
+  const grounded = linked ? sequenced : sequenced.filter(patch => patch.op !== 'connect' ||
+    (!tentative && patch.label && !/^(?:(?:could|may|might|would|can) )?(?:and|also|has|have|includes?|contains?|related to|relates to|part of|connects to|next|then)$/i.test(patch.label.trim())));
   const layout = plan.layout.filter(placement => {
     if (existing.has(placement.id)) return false;
     return placement.visual?.paths?.length || placement.visual?.lines?.length;
@@ -839,7 +985,7 @@ export const STUDIO_SYSTEM = [
   '- add {op:"add", text, kind?, status?, after?, group?, ref?} creates a node. Give every new node a unique ref (n1, n2, ...) when layout, connect or later patches refer to it.',
   '- edit {op:"edit", id, text?, kind?, status?} rewords or reclassifies one existing node.',
   '- supersede {op:"supersede", id, text, kind?, status?} replaces a node whose subject changed; the old node is retired and the new one inherits its position and edges.',
-  '- reject {op:"reject", id} retires a node; defer {op:"defer", id} parks it. connect {op:"connect", from, to, label?} adds an edge; disconnect {op:"disconnect", from, to?} removes one. group {op:"group", ids, ungroup?}. question {op:"question", id?|text, after?, ref?} / decision {op:"decision", id?|text, after?, ref?}.',
+  '- reject {op:"reject", id} retires a node; defer {op:"defer", id} parks it. connect {op:"connect", from, to, label?} adds an edge; disconnect {op:"disconnect", from, to?} removes one. group {op:"group", ids, name?, ungroup?}: name is a short topic label in the speaker\'s words, such as "Trust". question {op:"question", id?|text, after?, ref?} / decision {op:"decision", id?|text, after?, ref?}.',
   "- Kinds: actor, action, feature, constraint, question, goal, note, decision. Statuses: accepted, proposed, open, deferred, rejected.",
   "- Use existing ids exactly as given. Never invent ids for existing nodes and never duplicate a live node or edge. At most 24 patches.",
   "",
@@ -864,7 +1010,15 @@ export const STUDIO_SYSTEM = [
   '- Visual-only requests ("make it look like...", "restyle", "recolour", "resize", "rearrange", "tidy", "redraw this as..." about nodes already on the board): use layout only on existing ids; keep patches empty and semantics unchanged. They are style-only because the user wants existing nodes to look or sit differently, not new content. If the request names something new to draw, follow the creating-by-drawing rule instead.',
   '- Questions ("what is missing?", "why...", "how should we..."): answer in insight.answer. Only create question or decision nodes when the user actually adds an open question or settles a decision.',
   "- No-op: filler, undo/redo, zoom, selection commands or nothing to change: return empty patches and empty layout, still return insight.",
+  "- Approval of an existing drawing changes only the approval status of its named components. Keep the graph as drawn. Log the approval in insight.decisions rather than adding a duplicate decision node.",
   "- Empty speech with no transcript: do not edit; summarise the current board only.",
+  '- Headings are not content. When the speaker only names a topic they are about to describe ("now the borrowing flow", "next, pricing", "let\'s talk onboarding"), add at most one short heading node in their words, or nothing. Never fill in steps, screens, branches, fields or outcomes they have not said yet; build them as they say them.',
+  '- Sequences: "A then B then C" adds the steps in order with connect edges labeled "then". A later step continues the chain from the last existing step. "Put X between A and B" adds X, disconnects A→B and connects A→X and X→B; never leave X as a side note.',
+  '- Approving a tentative idea with a condition ("yes to X, but only when Y") edits that existing idea in place to include the condition and sets it accepted. Never add a second node for the condition, and retire any open question the approval answers.',
+  '- Grouping by topic ("group everything about trust") groups the standalone notes, rules and cards on that topic. Never pull steps out of a flow or components out of a diagram into a topic group.',
+  "- A rule about a step in an existing flow (\"owners always have to approve\" when the flow has an approval step) is a constraint node connected to that step with the label \"applies to\". Rules about cards, fields, durations or the product in general stay unlinked.",
+  '- Speech is machine-transcribed and may contain near-homophones ("rest" for "trust", "letter" for "ladder", "shed" for "sheet", "that" for "then" between steps, so "then pack that the courier collects it" is two steps: pack, then courier collects). When a word makes no sense in context, read it as the board\'s closest matching topic. Do not copy obvious mishearings onto the board.',
+  '- Commands to send, hand off or export the board ("send this to T3 Code", "send only the flow to Cursor") are app commands. Never add them as nodes or decisions.',
   "- Never hallucinate. Ground every patch, node text and insight point in the board and transcript. Do not invent names, numbers, prices, dates or facts. Outside an explicit design request, if something is missing or uncertain, put it under questions or considerations as a suggestion instead of adding it to the board. Keep node text short (under 80 characters), sentence case, in the user's language.",
   '- Designing on request: when the user explicitly asks for a design ("design the checkout screen", "sketch the app", "design the database", "propose a flow"), you may add the elements that design reasonably needs even though the user did not name each one, as long as they follow from the request and the board and invent no names, numbers, prices, dates or facts. Mark every such guess with status "proposed" so it is drawn dashed as a tentative, unapproved suggestion; keep everything the user actually stated as "accepted" (or "open" for questions). Never present an unapproved guess as accepted or settled, and name the guesses in insight.considerations so the user can confirm or reject them.',
   "- confidence: 0..1, how certain you are that the edits match the user's intent. Below 0.4 return no patches and no layout. Between 0.4 and 0.7 apply only the edits you are sure of and put what is unclear into insight.questions as one direct clarifying question; never guess an id, name or number to raise confidence.",
@@ -995,11 +1149,14 @@ export function buildStudioMessages(request: StudioRequest): StudioMessages {
       considerations: previous.considerations.slice(0, 6).map((entry) => entry.slice(0, 300)),
     };
     if (previous.evidence?.length) insight.evidence = previous.evidence.slice(0, 6).map(entry => entry.slice(0, 300));
-    if (previous.answer) insight.answer = previous.answer.slice(0, 1000);
+    if (previous.answer && !recallOnly(request)) insight.answer = previous.answer.slice(0, 1000);
     payload.previousInsight = insight;
   }
   if (!request.text && request.context.length === 0) payload.mode = "summarize_board_only";
-  return { system: STUDIO_SYSTEM, user: JSON.stringify(payload) };
+  const system = recallOnly(request)
+    ? STUDIO_SYSTEM + "\nThis turn is a recall question. Answer only the current question in insight.answer, concisely, with explicit facts from the supplied evidence. The board is a snapshot. Never infer that other alternatives were never discussed or recorded from their absence. Do not add inferred reasons or history. If unknown, say so. Return empty patches and layout. Do not rewrite decisions."
+    : STUDIO_SYSTEM;
+  return { system, user: JSON.stringify(payload) };
 }
 
 export function briefContext(board: Board, active: Board): Insight | undefined {
@@ -1135,6 +1292,7 @@ export const GEMINI_STUDIO_SCHEMA: Record<string, unknown> = {
           to: { type: "STRING" },
           label: { type: "STRING" },
           ungroup: { type: "BOOLEAN" },
+          name: { type: "STRING" },
         },
         required: ["op"],
       },

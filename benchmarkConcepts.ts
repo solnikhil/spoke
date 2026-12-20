@@ -1,6 +1,10 @@
 import type { Benchmark } from './benchmarkTypes.ts';
-import { brief } from './model.ts';
+import { brief, scope } from './model.ts';
+import { buildBriefMessages } from './studio.ts';
 import { workingBoard } from './workingBoard.ts';
+
+const fare = /\b(?:fares?|ticket prices?)\b/i;
+const updated = (text: string) => ['destination', 'arrival', 'platform'].every(word => text.toLowerCase().includes(word));
 
 const scenario: Benchmark = {
   id: 'concepts',
@@ -16,19 +20,21 @@ const scenario: Benchmark = {
     const [, initial, tentative, hesitation, observation, final] = results;
     const fields = workingBoard(initial.board).items.filter(item => /destination|departure|platform/i.test(item.text));
     const revised = workingBoard(final.board).items.find(item => item.id === fields[0]?.id);
-    const handoff = brief(final.board, 'Rail', 'Build', []);
-    const sameItems = (i: number, j: number) => JSON.stringify(results[i].board.items) === JSON.stringify(results[j].board.items);
+    const local = brief(scope(final.board, []), 'Rail', 'Build', []);
+    const cloud = buildBriefMessages({ board: final.board, title: 'Rail', intent: 'Build', destination: 'codex', engine: 'nexus' });
+    const snapshot = (i: number) => JSON.stringify([results[i].board.items, results[i].board.edges, results[i].insight.decisions]);
+    const fareItems = workingBoard(tentative.board).items.filter(item => fare.test(item.text));
     return {
       principalGoal: results[0].board.items.some(item => item.kind === 'goal' && item.status === 'accepted'),
       oneConcept: fields.length === 1 && fields[0].status === 'accepted' &&
         ['destination', 'departure', 'platform'].every(word => fields[0].text.toLowerCase().includes(word)),
-      suggestionNotApproved: !tentative.board.items.some(item => item.status === 'accepted' && /fare|ticket price/i.test(item.text)),
-      hesitationChangesNothing: sameItems(2, 3) && JSON.stringify(tentative.insight.decisions) === JSON.stringify(hesitation.insight.decisions),
-      observationOnly: sameItems(3, 4) && observation.insight.considerations.some(line => /Berlin|missed/i.test(line)),
-      correctedInPlace: !!revised && revised.status === 'accepted' && /arrival/i.test(revised.text) && !/departure/i.test(revised.text),
-      handoff: ['arrival', 'destination', 'platform'].every(word => handoff.toLowerCase().includes(word)) &&
-        !/Berlin|fare|ticket price|departure/i.test(handoff),
-      noUnaskedLinks: final.board.edges.length === 0,
+      suggestionNotApproved: fareItems.length > 0 && fareItems.every(item => item.status === 'proposed') &&
+        !tentative.insight.decisions.some(line => fare.test(line)),
+      hesitationChangesNothing: snapshot(2) === snapshot(3) && tentative.insight.summary === hesitation.insight.summary,
+      observationOnly: snapshot(3) === snapshot(4) && observation.insight.considerations.some(line => /Berlin|missed/i.test(line)),
+      correctedInPlace: !!revised && revised.status === 'accepted' && updated(revised.text) && !/departure/i.test(revised.text),
+      handoff: [local, cloud.user].every(text => updated(text) && !fare.test(text) && !/Berlin|missed a connection|departure/i.test(text)),
+      noUnaskedLinks: results.every(result => result.board.edges.length === 0),
     };
   },
 };

@@ -1,5 +1,5 @@
 import type { Board, Item } from './model.ts';
-import { fieldList } from './concepts.ts';
+import { fieldList, unresolvedChoice } from './concepts.ts';
 import { settleLayout } from './spatialLayout.ts';
 import { tidyBoard } from './tidyBoard.ts';
 import { retired } from './workingBoard.ts';
@@ -17,6 +17,7 @@ export function captureText(text: string) {
 }
 
 export function unfinishedThought(text: string) {
+  if (unresolvedChoice(text)) return true;
   const words = text.trim().toLowerCase().replace(/[.,;:!?-]+/g, ' ').trim().replace(/\s+/g, ' ');
   return /^(?:(?:yeah|okay|ok|well|so|right|um+|uh+|hmm+) )*(?:actually|um+|uh+|hmm+|let me think|(?:maybe )?(?:i|we|you) (?:can|could|should|might|want to|need to)(?: also| just)?)$/.test(words);
 }
@@ -148,6 +149,178 @@ export function recomposeNotes(board: Board, style: CaptureStyle) {
   return { ...board, items };
 }
 
+const SEQUENCE_LABEL = /^(?:then|next|after(?:wards)?|followed by|leads? to|goes to|continues to|->|\u2192)$/i;
+const RULE_LABEL = /^(?:applies to|constrains|limits|governs|rule for|required (?:for|by)|requires|blocks|guards)$/i;
+const FLOW_GAP = 72;
+const STACK_GAP = 24;
+
+function topicWords(text: string) {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [])
+    .filter(word => !['that', 'this', 'with', 'have', 'they', 'their', 'from', 'when', 'what', 'then', 'only', 'ever', 'always', 'never', 'every', 'each', 'nothing'].includes(word))
+    .map(word => word.slice(0, 5)));
+}
+
+function stepSize(item: Item) {
+  const label = noteLabel({ ...item, presentation: 'diagram' });
+  const lines = label.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 16)), 0);
+  return { w: 220, h: Math.max(96, lines * 23 + 28) };
+}
+
+function clash(rect: { x: number; y: number; w: number; h: number }, other: Item) {
+  return rect.x < other.x + other.w + 12 && other.x < rect.x + rect.w + 12 &&
+    rect.y < other.y + other.h + 12 && other.y < rect.y + rect.h + 12;
+}
+
+/**
+ * Put new notes beside what they belong to: a next step to the right of the step before it, an inserted step
+ * between its neighbours (pushing the rest of the flow right), a rule under the step it governs, and a related
+ * note under the note it shares a topic with. Notes without a relation keep their reading-order slot.
+ */
+export function placeLinked(board: Board, freshIds: Set<string>): Board {
+  if (!freshIds.size) return board;
+  const items = board.items.map(item => ({ ...item }));
+  const byId = new Map(items.map(item => [item.id, item]));
+  const live = (item: Item | undefined): item is Item => !!item && !retired(item);
+  const placed = new Set(items.filter(item => live(item) && !freshIds.has(item.id)).map(item => item.id));
+  const sequence = (edge: Board['edges'][number]) => SEQUENCE_LABEL.test((edge.label ?? '').trim());
+  const flowIds = new Set<string>();
+  for (const edge of board.edges) {
+    if (!sequence(edge) || !(freshIds.has(edge.from) || freshIds.has(edge.to))) continue;
+    for (const id of [edge.from, edge.to]) {
+      const item = byId.get(id);
+      if (live(item) && canFormat(item) && item.kind !== 'constraint' && item.presentation !== 'outline') flowIds.add(id);
+    }
+  }
+  for (const id of flowIds) {
+    const item = byId.get(id)!;
+    if (item.presentation === 'diagram') continue;
+    Object.assign(item, { presentation: 'diagram' as const }, stepSize(item));
+  }
+  const free = (item: Item, x: number, y: number) => {
+    let top = y;
+    for (let guard = 0; guard < 200; guard++) {
+      const rect = { x, y: top, w: item.w, h: item.h };
+      const hit = items.find(other => other !== item && live(other) && placed.has(other.id) && clash(rect, other));
+      if (!hit) return { x, y: top };
+      top = hit.y + hit.h + STACK_GAP;
+    }
+    return { x, y: top };
+  };
+  const shiftDownstream = (start: Item, by: number) => {
+    const queue = [start];
+    const seen = new Set<string>();
+    while (queue.length) {
+      const current = queue.shift()!;
+      if (seen.has(current.id)) continue;
+      seen.add(current.id);
+      current.x += by;
+      for (const edge of board.edges) {
+        if (edge.from !== current.id || !sequence(edge)) continue;
+        const next = byId.get(edge.to);
+        if (live(next) && placed.has(next.id) && next.x >= start.x - by - 1 && !seen.has(next.id)) queue.push(next);
+      }
+    }
+  };
+  const fresh = items.filter(item => freshIds.has(item.id) && live(item));
+  for (let pass = 0; pass < fresh.length; pass++) {
+    let progress = false;
+    for (const item of fresh) {
+      if (placed.has(item.id)) continue;
+      const incoming = board.edges.find(edge => edge.to === item.id && placed.has(edge.from) && sequence(edge));
+      const outgoing = board.edges.find(edge => edge.from === item.id && placed.has(edge.to));
+      const rule = board.edges.find(edge => (edge.from === item.id || edge.to === item.id) &&
+        placed.has(edge.from === item.id ? edge.to : edge.from) && (item.kind === 'constraint' || RULE_LABEL.test((edge.label ?? '').trim())));
+      let spot: { x: number; y: number } | undefined;
+      if (rule) {
+        const target = byId.get(rule.from === item.id ? rule.to : rule.from)!;
+        spot = free(item, target.x, target.y + target.h + STACK_GAP + 8);
+      } else if (incoming) {
+        const before = byId.get(incoming.from)!;
+        const after = outgoing && sequence(outgoing) ? byId.get(outgoing.to) : undefined;
+        const x = before.x + before.w + FLOW_GAP;
+        if (after && after.x >= before.x + before.w) {
+          const room = after.x - (before.x + before.w) - FLOW_GAP;
+          if (room < item.w + FLOW_GAP) shiftDownstream(after, item.w + FLOW_GAP - Math.max(0, room - FLOW_GAP));
+        }
+        spot = free(item, x, before.y + (before.h - item.h) / 2);
+      } else if (outgoing && sequence(outgoing)) {
+        const next = byId.get(outgoing.to)!;
+        spot = free(item, next.x - item.w - FLOW_GAP, next.y);
+      } else {
+        const neighbour = board.edges.map(edge => edge.from === item.id ? edge.to : edge.to === item.id ? edge.from : '')
+          .map(id => byId.get(id)).find(other => live(other) && placed.has(other.id));
+        if (neighbour) spot = free(item, neighbour.x, neighbour.y + neighbour.h + STACK_GAP);
+      }
+      if (!spot) continue;
+      item.x = Math.round(spot.x);
+      item.y = Math.round(spot.y);
+      placed.add(item.id);
+      progress = true;
+    }
+    if (!progress) break;
+  }
+  for (const item of fresh) {
+    if (placed.has(item.id)) continue;
+    const words = topicWords(item.text);
+    let best: Item | undefined;
+    let score = 1;
+    for (const other of items) {
+      if (!placed.has(other.id) || !live(other) || (other.kind === 'goal' && other.status === 'accepted')) continue;
+      const overlap = [...topicWords(other.text)].filter(word => words.has(word)).length;
+      if (overlap > score) {
+        best = other;
+        score = overlap;
+      }
+    }
+    const spot = best ? free(item, best.x, best.y + best.h + STACK_GAP) : free(item, item.x, item.y);
+    item.x = Math.round(spot.x);
+    item.y = Math.round(spot.y);
+    placed.add(item.id);
+  }
+  return { ...board, items };
+}
+
+/** A spoken "group these" should look grouped: gather new or changed groups into one column in clear space. */
+export function gatherGroups(before: Board, after: Board): Board {
+  const prior = new Map(before.items.map(item => [item.id, item.group]));
+  const changed = new Set<string>();
+  for (const item of after.items) {
+    if (item.group && !retired(item) && prior.get(item.id) !== item.group) changed.add(item.group);
+  }
+  if (!changed.size) return after;
+  let items = after.items.map(item => ({ ...item }));
+  for (const group of changed) {
+    const chained = new Set(after.edges.filter(edge => SEQUENCE_LABEL.test((edge.label ?? '').trim())).flatMap(edge => [edge.from, edge.to]));
+    const members = items.filter(item => item.group === group && !retired(item) && !chained.has(item.id))
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    if (members.length < 2) continue;
+    const ids = new Set(members.map(item => item.id));
+    const others = items.filter(item => !ids.has(item.id) && !retired(item));
+    const width = Math.max(...members.map(item => item.w));
+    const height = members.reduce((sum, item) => sum + item.h + STACK_GAP, -STACK_GAP);
+    const blocked = (x: number, y: number) => others.some(other => clash({ x, y, w: width, h: height }, other));
+    const left = Math.min(...members.map(item => item.x));
+    let x = left;
+    let y = members[0].y;
+    for (let guard = 0; guard < 200 && blocked(x, y); guard++) {
+      const hit = others.filter(other => clash({ x, y, w: width, h: height }, other));
+      y = Math.max(...hit.map(other => other.y + other.h)) + STACK_GAP + 8;
+    }
+    if (blocked(x, y)) {
+      x = Math.max(...others.map(other => other.x + other.w)) + 120;
+      y = members[0].y;
+    }
+    let top = y + 28;
+    const placed = new Map<string, { x: number; y: number }>();
+    for (const member of members) {
+      placed.set(member.id, { x, y: top });
+      top += member.h + STACK_GAP;
+    }
+    items = items.map(item => placed.has(item.id) ? { ...item, ...placed.get(item.id) } : item);
+  }
+  return { ...after, items };
+}
+
 export function presentCapture(before: Board, after: Board, text: string, style: CaptureStyle, selected: string[]) {
   const structured = requestsLayout(text);
   const originals = new Map(before.items.map(item => [item.id, item]));
@@ -175,7 +348,7 @@ export function presentCapture(before: Board, after: Board, text: string, style:
       ...(original.labelPosition && { labelPosition: original.labelPosition }),
     };
   });
-  const board = { ...after, items };
+  const board = gatherGroups(before, { ...after, items });
   if (structured) return board;
   const additions = items.filter(item => !originals.has(item.id) && !retired(item));
   if (additions.some(item => item.visual && !canFormat(item))) return board;
@@ -188,7 +361,8 @@ export function presentCapture(before: Board, after: Board, text: string, style:
   const prior = items.filter(item => originals.has(item.id) && !retired(item));
   const anchor = prior.find(item => item.id === selected.at(-1)) ??
     prior.reverse().find(item => item.presentation === presentation);
-  return formatItems(board, fresh, presentation, anchor);
+  const formatted = formatItems(board, fresh, presentation, anchor);
+  return placeLinked(formatted, new Set(fresh.map(item => item.id)));
 }
 
 function command(text: string) {

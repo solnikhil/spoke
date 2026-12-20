@@ -74,6 +74,7 @@ import type { LucideIcon } from 'lucide-react';
 
 import Canvas, { exportPNG, followArrows, type CanvasHandle } from './Surface.tsx';
 import { example, palette } from './art.ts';
+import { parseSpokenHandoff, resolveSpokenScope } from './handoffScope.ts';
 import { captureStyles, captureText, noteDetails, presentationCommand, presentCapture, readCaptureStyle, recomposeNotes, type CaptureStyle } from './capture.ts';
 import { mergeCanvasEdit, retired, workingBoard } from './workingBoard.ts';
 import { expandSelection, interpret, toggleSelection, type Board, type Item } from './model.ts';
@@ -460,6 +461,8 @@ function handoffDestinationIn(text: string): HandoffDestination | undefined {
 }
 
 function detectLocalCommand(text: string): CommandMatch | null {
+  const spoken = parseSpokenHandoff(text);
+  if (spoken) return { command: 'handoff', destination: spoken.destination, target: spoken.targets.join('\u001f') || undefined };
   if (wantsCleanup(text.trim().replace(/[.!?,;:]+$/, '').replace(/,\s*/g, ' '))) return { command: 'cleanup' };
   const t = text
     .toLowerCase()
@@ -2247,12 +2250,24 @@ function App({ initial }: { initial: AppState }) {
           detail = 'Stopped listening';
         } else if (command === 'handoff') {
           const waiting = studioRef.current?.isBusy() === true;
+          let scoped = '';
+          if (target) {
+            const doc = activeDocOf(latestRef.current);
+            const { ids, missing } = resolveSpokenScope(doc?.board ?? { items: [], edges: [] }, target.split('\u001f'));
+            dispatch({ type: 'select', ids });
+            if (ids.length) {
+              scoped = ` with ${ids.length} selected ${ids.length === 1 ? 'thought' : 'thoughts'}`;
+            }
+            if (missing.length) {
+              scoped += `${ids.length ? '; ' : ' for the whole board; '}couldn’t find ${missing.map((entry) => `“${shortText(entry, 30)}”`).join(', ')}`;
+            }
+          }
           openHandoff(destination);
-          detail = waiting
+          detail = (waiting
             ? 'Handoff review will open when Spoke finishes thinking'
             : destination
               ? `Handoff review opened for ${HANDOFF_DEST_LABELS[destination]}`
-              : 'Handoff review opened';
+              : 'Handoff review opened') + scoped;
         } else if (command === 'zoom-to') {
           const current = latestRef.current;
           const currentDoc =
@@ -4379,7 +4394,9 @@ function App({ initial }: { initial: AppState }) {
                               </button>}
                               {source && (
                                 <details key={source.id} className="thought-source">
-                                  <summary aria-label={`Original words for ${label}`}>Original words</summary>
+                                  {item.status === 'rejected' || item.status === 'superseded'
+                                    ? <summary aria-label={`Why ${label} was dropped`}>Why it was dropped</summary>
+                                    : <summary aria-label={`Original words for ${label}`}>Original words</summary>}
                                   <blockquote>{source.text}</blockquote>
                                   <span>{source.source === 'voice' ? 'Voice' : 'Typed'} · {timeLabel(source.at)}</span>
                                 </details>

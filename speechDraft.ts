@@ -47,3 +47,21 @@ export function speechDraft(board: Board, caption: string, selected: string[]): 
   }
   return localDraft(board, phrases.join('. '), selected)
 }
+
+const wordKey = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Words the recognizer has rewritten while the phrase was still in progress ("letter" after "ladder") are the ones most
+ * likely misheard. Returns the indices to flag in the next caption, carrying earlier flags forward.
+ */
+export function revisedWords(previous: string, next: string, marks: ReadonlySet<number>): Set<number> {
+  const before = previous.split(/\s+/).filter(Boolean);
+  const after = next.split(/\s+/).filter(Boolean);
+  if (!after.length || !before.length) return new Set();
+  const flagged = new Set([...marks].filter(index => index < after.length));
+  for (let index = 0; index < Math.min(before.length - 1, after.length); index++) {
+    const a = wordKey(before[index]), b = wordKey(after[index]);
+    if (a && b && a !== b && !b.startsWith(a)) flagged.add(index);
+  }
+  return flagged;
+}

@@ -1,3 +1,5 @@
+import { conceptText, fieldList, pastExperience, spokenFields, unresolvedChoice } from "./concepts.ts";
+
 export type Item = {
   presentation?: "loose" | "outline" | "diagram";
   emphasis?: "circle" | "underline";
@@ -105,7 +107,7 @@ const ACTION_RE = /\b(assign|assigns|upload|uploads|create|creates|share|shares|
 const REJECT_RE = /^(no|not|without|drop|remove|reject|scrap|forget|cut|kill|eliminate|exclude|ditch|ban)\b[\s,]*/i;
 const ACCEPT_RE = /^(accept|approve|confirm|keep|include|lock in|go with|yes|yeah|yep)\b[\s,]*/i;
 const DEFER_CMD_RE = /^(defer|postpone|park|delay|shelve|backlog|hold off on|hold)\b[\s,]*/i;
-const DEFER_START_RE = /^(maybe|perhaps|possibly|later|eventually|someday|some day|not now|for later|for now|in the future|next version|down the line)\b[\s,]*/i;
+const DEFER_START_RE = /^(later|eventually|someday|some day|not now|for later|for now|in the future|next version|down the line)\b[\s,]*/i;
 const DEFER_START_STRIP = /^(maybe|perhaps|possibly|later|eventually|someday|some day|not now|for later|for now|in the future|next version|down the line|we should|we could|we might|we must|we can|we need to|we have to|we want to|i should|i could|i want to|you should|you could)\b[\s,]*/i;
 const DEFER_END_STRIP = /\b(later|eventually|someday|some day|for now|not now|for later|in the future|next version|down the line|after launch|after the mvp|at some point)\b[\s,]*$/i;
 const DEFER_END_RE = /\b(later|eventually|someday|some day|for now|not now|for later|in the future|next version|down the line|after launch|after the mvp|at some point)[\s.!?;]*$/i;
@@ -179,11 +181,21 @@ function colorFor(kind: string, status: string): string {
 
 function splitClauses(speech: string): string[] {
   const out: string[] = [];
-  const sentences = speech.replace(/\r/g, "\n").split(/\n+|(?<=[.!?;])\s+/);
-  for (const rawSentence of sentences) {
+  const sentences = speech.replace(/\r/g, "\n")
+    .replace(/\b(go back to the [\w -]{1,64})[.]\s+(?=(?:replace|swap)\b)/gi, "$1 ")
+    .split(/\n+|(?<=[.!?;])\s+/);
+  for (const [index, rawSentence] of sentences.entries()) {
     const sentence = rawSentence.trim().replace(/^(?:yeah|yes|yep),?\s+(?:actually|um+|uh+)[.!?]*$/i, "");
-    if (!sentence) continue;
-    const marked = sentence.replace(/\s+(wait|sorry|hold on|scratch that)\b/gi, " | $1");
+    if (!sentence || unresolvedChoice(sentence) || pastExperience(sentence)) continue;
+    if (/^(?:different topic|changing the subject|switching gears|back to [\w-]+)[.!]$/i.test(sentence) && sentences[index + 1]?.trim()) continue;
+    if (/^just one (?:label|note|item|card|feature|entry)[.!]?$/i.test(sentence) && fieldList(out.at(-1) ?? "")) continue;
+    const fields = spokenFields(sentence.replace(/^(?:(?:um+|uh+|okay|well),?\s+)+/i, ""));
+    if (fields) {
+      out.push(fields);
+      continue;
+    }
+    const tentative = /^(?:maybe|perhaps|possibly)\b.+\?$/i.test(sentence) && unresolvedChoice(sentences[index + 1] ?? "");
+    const marked = (tentative ? sentence.slice(0, -1) : sentence).replace(/\s+(wait|sorry|hold on|scratch that)\b/gi, " | $1");
     for (const seg of marked.split("|")) {
       const parts = seg.split(/\s*,\s*/).map((s) => s.trim()).filter(Boolean);
       const clauses: string[] = [];
@@ -196,7 +208,7 @@ function splitClauses(speech: string): string[] {
         }
         const text = (pending + part).trim();
         const list = /^(?:i want to see|show me|include these|the .+ should show)\b/i.test(clauses.at(-1) ?? "");
-        if (clauses.length && !pending && (ATTACH.test(part) ||
+        if (clauses.length && !pending && (ATTACH.test(part) || /^(?:maybe|perhaps|possibly)$/.test(bare) ||
           (list && part.split(/\s+/).length <= 5 && !/[?]/.test(part) && !PROPOSED_RE.test(part) &&
             !/^(?:add|remove|reject|defer|accept|never|change|no|not|we|i|actually|sorry|instead|then|don't|must|can|should)\b/i.test(part)))) {
           clauses[clauses.length - 1] += ", " + part;
@@ -207,7 +219,8 @@ function splitClauses(speech: string): string[] {
       }
       for (const c of clauses) {
         const t = c.trim();
-        if (t && !HESITATION.test(cleanStatement(t.replace(/[.!?;]+$/, "")))) out.push(t);
+        const cleaned = cleanStatement(t.replace(/[.!?;]+$/, ""));
+        if (cleaned && !HESITATION.test(cleaned)) out.push(t);
       }
     }
   }
@@ -310,6 +323,8 @@ function statusFromText(text: string, isQuestion: boolean): string {
 
 function inferKind(text: string, isQuestion: boolean): string {
   if (isQuestion || QUESTION_START.test(text)) return "question";
+  if (/^(?:the |our )?(?:main |primary |whole )?(?:goal|objective|point) is\b/i.test(text)) return "goal";
+  if (fieldList(text)) return "feature";
   if (CONSTRAINT_RE.test(text)) return "constraint";
   if (FEATURE_RE.test(text)) return "feature";
   if (ACTION_RE.test(text)) return "action";
@@ -369,6 +384,10 @@ function dropEdgesOf(ctx: Ctx, id: string): void {
 function setStatus(ctx: Ctx, targets: Item[], status: string): void {
   for (const t of targets) {
     if (t.status === status) continue;
+    if (t.status === "proposed" && status === "accepted") {
+      const text = t.text.replace(/^(?:(?:or|and) )?(?:maybe|possibly|perhaps|we could|we might) /i, "").replace(/, (?:maybe|possibly|perhaps)$/i, "");
+      if (text && text !== t.text) t.text = cap(text);
+    }
     t.status = status;
     t.color = colorFor(t.kind, status);
     if (retiredStatus(status)) {
@@ -451,6 +470,7 @@ function handleReject(ctx: Ctx, rest: string): boolean {
 
 function handleAccept(ctx: Ctx, rest: string): boolean {
   const obj = cleanName(rest);
+  if (/^(?:all )?(?:\d+|two|three|four|five|six) (?:components|nodes|items|cards|shapes|connections)\b/i.test(obj)) return false;
   if (!obj || DEMON.test(obj) || contentTokens(obj).length === 0) {
     const t = targetItems(ctx);
     if (!t.length) return false;
@@ -672,6 +692,54 @@ function resolveRestatement(ctx: Ctx, text: string, status: string, kind: string
   return true;
 }
 
+function reviseField(ctx: Ctx, rest: string): boolean {
+  const change = /^(?:(?:on (?:that|this|the)|go back to the) ([\w -]{1,64}?) (?:and )?)?(?:swap|replace) ([\w -]{1,64}?) (?:for|with) ([\w -]{1,64})$/i.exec(rest);
+  if (!change) return false;
+  const candidates = ctx.selected.length ? selectedItems(ctx) : ctx.items;
+  const subject = contentTokens(change[1] ?? "").filter(word => !["earlier", "detail", "field"].includes(word));
+  const matches = candidates.flatMap(item => {
+    const list = fieldList(item.text);
+    if (!list || retiredStatus(item.status)) return [];
+    const index = list.fields.findIndex(field => norm(field) === norm(change[2]));
+    if (index < 0) return [];
+    if (!subject.every(word => tokens(list.subject).includes(word))) return [];
+    return [{ item, list, index }];
+  });
+  if (!matches.length && !change[1] && !candidates.some(item => fieldList(item.text))) return false;
+  if (matches.length !== 1 || PROPOSED_RE.test(rest) || /\b(?:and|or|not|without|unless)\b/i.test(change[3])) return true;
+  const { item, list, index } = matches[0];
+  list.fields[index] = change[3];
+  const text = conceptText(list.subject, list.fields);
+  if (text.length > 400 || item.text === text) return true;
+  item.text = text;
+  ctx.lastTouched = item.id;
+  ctx.changed = true;
+  return true;
+}
+
+function reviseDuration(ctx: Ctx, rest: string): boolean {
+  const change = /^(?:make (?:it|that|this)|change (?:the )?([\w -]{1,48}?) (?:duration|period|window|interval)(?: again)?,? to) (\d+ (?:hours?|days?|weeks?|minutes?))(?: instead)?$/i.exec(rest);
+  if (!change) return false;
+  const subject = contentTokens(change[1] ?? "");
+  const candidates = change[1] ? (ctx.selected.length ? selectedItems(ctx) : ctx.items) : [focusItem(ctx)];
+  const matches = candidates.flatMap(item => {
+    if (!item || retiredStatus(item.status) || (change[1] && !subject.length)) return [];
+    const words = contentTokens(item.text);
+    if (!subject.every(word => words.includes(word))) return [];
+    if (/\d\s*(?:-|to|or)\s*\d/i.test(item.text)) return [];
+    const times = item.text.match(/(?<![\d.-])\b\d+ (?:hours?|days?|weeks?|minutes?)\b/gi);
+    return times?.length === 1 ? [{ item, time: times[0] }] : [];
+  });
+  if (matches.length !== 1) return true;
+  const { item, time } = matches[0];
+  if (time !== change[2]) {
+    item.text = item.text.replace(time, change[2]);
+    ctx.changed = true;
+    ctx.lastTouched = item.id;
+  }
+  return true;
+}
+
 function processClause(ctx: Ctx, clauseRaw: string): void {
   const clause = clauseRaw.trim();
   if (!clause) return;
@@ -698,6 +766,10 @@ function processClause(ctx: Ctx, clauseRaw: string): void {
     break;
   }
   if (!rest) return;
+
+  if (/^(?:leave|keep) .+ (?:undecided|unconfirmed|tentative|as (?:an? )?(?:option|proposal))$/i.test(rest)) return;
+  if (/^(?:keep (?:the )?(?:rest|other fields|other details)(?: unchanged)?|leave (?:the )?(?:rest|other fields|other details) alone)$/i.test(rest)) return;
+  if (!isQuestion && (reviseField(ctx, rest) || reviseDuration(ctx, rest))) return;
 
   if (/^(?:don['’]?t|do not) do (?:this|that|it)$/i.test(rest)) {
     const last = ctx.items.find(item => item.id === ctx.lastTouched);

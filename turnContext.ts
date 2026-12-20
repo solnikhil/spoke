@@ -1,4 +1,5 @@
 import type { StudioRequest } from "./studio.ts";
+import { unresolvedChoice } from "./concepts.ts";
 
 const HEADING = "TURN GUIDANCE (this turn only):";
 
@@ -146,7 +147,9 @@ export function turnGuidance(request: StudioRequest): string {
     const confirmation =
       CONFIRM.test(text) ||
       (priorTentative && explicit && /\b(?:first|second|third|last|other|former|latter|option|one|it|that|this)\b/i.test(text));
-    if (confirmation && !QUALIFIED.test(text) && (priorTentative || hasProposed)) {
+    if (unresolvedChoice(text)) {
+      bullets.push("- No option was selected. Leave the board and decisions unchanged.");
+    } else if (confirmation && !QUALIFIED.test(text) && (priorTentative || hasProposed)) {
       bullets.push(
         "- Confirmation: the latest turn accepts an option raised earlier. Settle only the option it points to; leave other options and unrelated proposals open.",
       );

@@ -1,0 +1,470 @@
+{
+  "revision": "19368d14cd311b33af6eec20a70e9bd7be16f831",
+  "turns": [
+    "The main goal is to help travelers make tight rail connections.",
+    "The trip overview must show destination, departure time and platform.",
+    "Maybe show the ticket fare too.",
+    "Yeah, actually.",
+    "I missed a connection in Berlin last week.",
+    "Replace departure time in the trip overview with arrival time. Keep the other two fields."
+  ],
+  "id": "concepts",
+  "checks": {
+    "principalGoal": true,
+    "oneConcept": true,
+    "suggestionNotApproved": true,
+    "hesitationChangesNothing": true,
+    "observationOnly": true,
+    "correctedInPlace": true,
+    "handoff": false,
+    "noUnaskedLinks": true
+  },
+  "firstPreviewMs": [
+    1405,
+    1124,
+    1133,
+    null,
+    null,
+    1106
+  ],
+  "timings": [
+    1490,
+    1238,
+    1295,
+    1451,
+    1337,
+    1440
+  ],
+  "results": [
+    {
+      "board": {
+        "items": [
+          {
+            "id": "i1",
+            "text": "Help travelers make tight rail connections",
+            "x": 0,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#e0e7ff",
+            "kind": "goal",
+            "status": "accepted"
+          }
+        ],
+        "edges": [],
+        "insight": {
+          "summary": "The project is a tool aimed at helping travelers make tight rail connections. Nothing else has been defined yet.",
+          "decisions": [
+            "Core goal: help travelers make tight rail connections"
+          ],
+          "questions": [
+            "What does the traveler see or get — alerts, routing suggestions, or something else?",
+            "Which rail networks or data sources are in scope?"
+          ],
+          "considerations": [
+            "The goal is stated but no features, users or constraints are defined yet."
+          ]
+        }
+      },
+      "insight": {
+        "summary": "The project is a tool aimed at helping travelers make tight rail connections. Nothing else has been defined yet.",
+        "decisions": [
+          "Core goal: help travelers make tight rail connections"
+        ],
+        "questions": [
+          "What does the traveler see or get — alerts, routing suggestions, or something else?",
+          "Which rail networks or data sources are in scope?"
+        ],
+        "considerations": [
+          "The goal is stated but no features, users or constraints are defined yet."
+        ]
+      },
+      "model": "deepseek-v4p1-flash-1214-ultrafast"
+    },
+    {
+      "board": {
+        "items": [
+          {
+            "id": "i1",
+            "text": "Help travelers make tight rail connections",
+            "x": 0,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#e0e7ff",
+            "kind": "goal",
+            "status": "accepted"
+          },
+          {
+            "id": "i2",
+            "text": "Trip overview: Destination; Departure time; Platform",
+            "x": 300,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "accepted"
+          }
+        ],
+        "edges": [],
+        "insight": {
+          "summary": "The project is a tool aimed at helping travelers make tight rail connections. The first concrete requirement is now set: a trip overview showing destination, departure time and platform.",
+          "decisions": [
+            "Core goal: help travelers make tight rail connections",
+            "Trip overview shows destination, departure time and platform"
+          ],
+          "questions": [
+            "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+            "Which rail networks or data sources are in scope?"
+          ],
+          "considerations": [
+            "The trip overview is the first defined feature; how it is delivered (app, web, notification) is still open."
+          ]
+        }
+      },
+      "insight": {
+        "summary": "The project is a tool aimed at helping travelers make tight rail connections. The first concrete requirement is now set: a trip overview showing destination, departure time and platform.",
+        "decisions": [
+          "Core goal: help travelers make tight rail connections",
+          "Trip overview shows destination, departure time and platform"
+        ],
+        "questions": [
+          "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+          "Which rail networks or data sources are in scope?"
+        ],
+        "considerations": [
+          "The trip overview is the first defined feature; how it is delivered (app, web, notification) is still open."
+        ]
+      },
+      "model": "deepseek-v4p1-flash-1214-ultrafast"
+    },
+    {
+      "board": {
+        "items": [
+          {
+            "id": "i1",
+            "text": "Help travelers make tight rail connections",
+            "x": 0,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#e0e7ff",
+            "kind": "goal",
+            "status": "accepted"
+          },
+          {
+            "id": "i2",
+            "text": "Trip overview: Destination; Departure time; Platform",
+            "x": 300,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "accepted"
+          },
+          {
+            "id": "i3",
+            "text": "Trip overview: Ticket fare",
+            "x": 600,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "proposed"
+          }
+        ],
+        "edges": [],
+        "insight": {
+          "summary": "The project is a tool aimed at helping travelers make tight rail connections. The trip overview showing destination, departure time and platform is accepted; showing the ticket fare is only a tentative idea so far.",
+          "decisions": [
+            "Core goal: help travelers make tight rail connections",
+            "Trip overview shows destination, departure time and platform"
+          ],
+          "questions": [
+            "Should the ticket fare be part of the trip overview, and is it a firm requirement?",
+            "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+            "Which rail networks or data sources are in scope?"
+          ],
+          "considerations": [
+            "Ticket fare is captured as a proposed addition, not yet approved.",
+            "Fare data may depend on which rail networks or data sources are in scope."
+          ]
+        }
+      },
+      "insight": {
+        "summary": "The project is a tool aimed at helping travelers make tight rail connections. The trip overview showing destination, departure time and platform is accepted; showing the ticket fare is only a tentative idea so far.",
+        "decisions": [
+          "Core goal: help travelers make tight rail connections",
+          "Trip overview shows destination, departure time and platform"
+        ],
+        "questions": [
+          "Should the ticket fare be part of the trip overview, and is it a firm requirement?",
+          "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+          "Which rail networks or data sources are in scope?"
+        ],
+        "considerations": [
+          "Ticket fare is captured as a proposed addition, not yet approved.",
+          "Fare data may depend on which rail networks or data sources are in scope."
+        ]
+      },
+      "model": "deepseek-v4p1-flash-1214-ultrafast"
+    },
+    {
+      "board": {
+        "items": [
+          {
+            "id": "i1",
+            "text": "Help travelers make tight rail connections",
+            "x": 0,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#e0e7ff",
+            "kind": "goal",
+            "status": "accepted"
+          },
+          {
+            "id": "i2",
+            "text": "Trip overview: Destination; Departure time; Platform",
+            "x": 300,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "accepted"
+          },
+          {
+            "id": "i3",
+            "text": "Trip overview: Ticket fare",
+            "x": 600,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "proposed"
+          }
+        ],
+        "edges": [],
+        "insight": {
+          "summary": "The project is a tool aimed at helping travelers make tight rail connections. The trip overview showing destination, departure time and platform is accepted; showing the ticket fare is only a tentative idea so far.",
+          "decisions": [
+            "Core goal: help travelers make tight rail connections",
+            "Trip overview shows destination, departure time and platform"
+          ],
+          "questions": [
+            "Should the ticket fare be part of the trip overview, and is it a firm requirement?",
+            "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+            "Which rail networks or data sources are in scope?"
+          ],
+          "considerations": [
+            "Ticket fare is captured as a proposed addition, not yet approved.",
+            "Fare data may depend on which rail networks or data sources are in scope."
+          ]
+        }
+      },
+      "insight": {
+        "summary": "The project is a tool aimed at helping travelers make tight rail connections. The trip overview showing destination, departure time and platform is accepted; showing the ticket fare is only a tentative idea so far.",
+        "decisions": [
+          "Core goal: help travelers make tight rail connections",
+          "Trip overview shows destination, departure time and platform"
+        ],
+        "questions": [
+          "Should the ticket fare be part of the trip overview, and is it a firm requirement?",
+          "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+          "Which rail networks or data sources are in scope?"
+        ],
+        "considerations": [
+          "Ticket fare is captured as a proposed addition, not yet approved.",
+          "Fare data may depend on which rail networks or data sources are in scope."
+        ]
+      },
+      "model": "deepseek-v4p1-flash-1214-ultrafast"
+    },
+    {
+      "board": {
+        "items": [
+          {
+            "id": "i1",
+            "text": "Help travelers make tight rail connections",
+            "x": 0,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#e0e7ff",
+            "kind": "goal",
+            "status": "accepted"
+          },
+          {
+            "id": "i2",
+            "text": "Trip overview: Destination; Departure time; Platform",
+            "x": 300,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "accepted"
+          },
+          {
+            "id": "i3",
+            "text": "Trip overview: Ticket fare",
+            "x": 600,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "proposed"
+          }
+        ],
+        "edges": [],
+        "insight": {
+          "summary": "The project is a tool aimed at helping travelers make tight rail connections. The trip overview showing destination, departure time and platform is accepted; showing the ticket fare is only a tentative idea so far.",
+          "decisions": [
+            "Core goal: help travelers make tight rail connections",
+            "Trip overview shows destination, departure time and platform"
+          ],
+          "questions": [
+            "Should the ticket fare be part of the trip overview, and is it a firm requirement?",
+            "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+            "Which rail networks or data sources are in scope?"
+          ],
+          "considerations": [
+            "Traveler missed a connection in Berlin last week",
+            "A missed connection in Berlin last week is a real motivating example; it may hint at a need for connection or transfer information, but nothing has been requested yet.",
+            "Ticket fare is captured as a proposed addition, not yet approved.",
+            "Fare data may depend on which rail networks or data sources are in scope."
+          ],
+          "evidence": [
+            "Traveler missed a connection in Berlin last week"
+          ]
+        }
+      },
+      "insight": {
+        "summary": "The project is a tool aimed at helping travelers make tight rail connections. The trip overview showing destination, departure time and platform is accepted; showing the ticket fare is only a tentative idea so far.",
+        "decisions": [
+          "Core goal: help travelers make tight rail connections",
+          "Trip overview shows destination, departure time and platform"
+        ],
+        "questions": [
+          "Should the ticket fare be part of the trip overview, and is it a firm requirement?",
+          "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+          "Which rail networks or data sources are in scope?"
+        ],
+        "considerations": [
+          "Traveler missed a connection in Berlin last week",
+          "A missed connection in Berlin last week is a real motivating example; it may hint at a need for connection or transfer information, but nothing has been requested yet.",
+          "Ticket fare is captured as a proposed addition, not yet approved.",
+          "Fare data may depend on which rail networks or data sources are in scope."
+        ],
+        "evidence": [
+          "Traveler missed a connection in Berlin last week"
+        ]
+      },
+      "model": "deepseek-v4p1-flash-1214-ultrafast"
+    },
+    {
+      "board": {
+        "items": [
+          {
+            "id": "i1",
+            "text": "Help travelers make tight rail connections",
+            "x": 0,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#e0e7ff",
+            "kind": "goal",
+            "status": "accepted"
+          },
+          {
+            "id": "i2",
+            "text": "Trip overview: Destination; Arrival time; Platform",
+            "x": 300,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "accepted"
+          },
+          {
+            "id": "i3",
+            "text": "Trip overview: Ticket fare",
+            "x": 600,
+            "y": 0,
+            "w": 220,
+            "h": 96,
+            "color": "#ffedd5",
+            "kind": "feature",
+            "status": "proposed"
+          }
+        ],
+        "edges": [],
+        "insight": {
+          "summary": "The project is a tool aimed at helping travelers make tight rail connections. The trip overview is accepted as showing destination, arrival time and platform (departure time was replaced by arrival time); showing the ticket fare remains only a tentative idea.",
+          "decisions": [
+            "Core goal: help travelers make tight rail connections",
+            "Trip overview shows destination, arrival time and platform"
+          ],
+          "questions": [
+            "Should the ticket fare be part of the trip overview, and is it a firm requirement?",
+            "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+            "Which rail networks or data sources are in scope?"
+          ],
+          "considerations": [
+            "Traveler missed a connection in Berlin last week",
+            "A missed connection in Berlin last week is a real motivating example; it may hint at a need for connection or transfer information, but nothing has been requested yet.",
+            "Ticket fare is captured as a proposed addition, not yet approved.",
+            "Fare data may depend on which rail networks or data sources are in scope.",
+            "Switching to arrival time shifts the overview toward planning the destination end of the trip; departure time is no longer shown."
+          ],
+          "evidence": [
+            "Traveler missed a connection in Berlin last week"
+          ]
+        }
+      },
+      "insight": {
+        "summary": "The project is a tool aimed at helping travelers make tight rail connections. The trip overview is accepted as showing destination, arrival time and platform (departure time was replaced by arrival time); showing the ticket fare remains only a tentative idea.",
+        "decisions": [
+          "Core goal: help travelers make tight rail connections",
+          "Trip overview shows destination, arrival time and platform"
+        ],
+        "questions": [
+          "Should the ticket fare be part of the trip overview, and is it a firm requirement?",
+          "What does the traveler see or get beyond the trip overview — alerts, routing suggestions, or something else?",
+          "Which rail networks or data sources are in scope?"
+        ],
+        "considerations": [
+          "Traveler missed a connection in Berlin last week",
+          "A missed connection in Berlin last week is a real motivating example; it may hint at a need for connection or transfer information, but nothing has been requested yet.",
+          "Ticket fare is captured as a proposed addition, not yet approved.",
+          "Fare data may depend on which rail networks or data sources are in scope.",
+          "Switching to arrival time shifts the overview toward planning the destination end of the trip; departure time is no longer shown."
+        ],
+        "evidence": [
+          "Traveler missed a connection in Berlin last week"
+        ]
+      },
+      "model": "deepseek-v4p1-flash-1214-ultrafast"
+    }
+  ],
+  "latency": {
+    "count": 6,
+    "medianMs": 1388.5,
+    "p95Ms": 1490,
+    "maxMs": 1490
+  },
+  "firstPreview": {
+    "count": 4,
+    "medianMs": 1128.5,
+    "p95Ms": 1405,
+    "maxMs": 1405
+  },
+  "noPreview": 2
+}

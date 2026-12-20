@@ -406,6 +406,41 @@ test('a spoken T3 request prepares a scoped thread and waits for explicit launch
   expect(actions).toEqual(['connect', 'publish', 'send']);
 });
 
+test('a spoken "send only X and Y" opens the handoff scoped to those parts and adds nothing to the board', async ({ page }) => {
+  await installSpeechStub(page);
+  await prepareLocalPage(page);
+  const actions: string[] = [];
+  await page.route('**/__spoke/direct*', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { configured: true, endpoint: 'Mock T3' } });
+    const payload = route.request().postDataJSON();
+    actions.push(payload.action);
+    return route.fulfill({ json: payload.action === 'connect' ? { status: 'ready' } : { status: 'accepted', message: 'Mock thread started' } });
+  });
+  let itemIds: string[] = [];
+  await page.route('**/__spoke/handoffs', route => {
+    itemIds = route.request().postDataJSON().itemIds;
+    actions.push('publish');
+    return route.fulfill({ json: { ok: true, handoff: { id: `h_${'b'.repeat(32)}` } } });
+  });
+  await page.route('**/__spoke/studio', route => {
+    actions.push('studio');
+    return route.abort();
+  });
+  await page.goto('/');
+  await openExampleBoard(page);
+  await page.locator('.mic-btn').click();
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  await fireSpeechStart(page);
+  await fireSpeechResult(page, 0, [finalResult('Only the fo send only the food spots and the audio walks to T three code.')]);
+  const message = page.getByLabel('First agent message');
+  await expect(message).toBeVisible();
+  await message.fill('Build these two parts');
+  await page.getByRole('button', { name: 'Publish and start agent' }).click();
+  await expect(page.getByText('Mock thread started')).toBeVisible();
+  expect(actions).toEqual(['connect', 'publish', 'send']);
+  expect([...itemIds].sort()).toEqual(['audio', 'audio-n1', 'audio-n2', 'food', 'food-n1', 'food-n2']);
+});
+
 test('voice input waits for start and ignores a repeated final result', async ({ page }) => {
   await installSpeechStub(page);
   await prepareLocalPage(page);

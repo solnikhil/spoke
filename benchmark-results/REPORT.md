@@ -1,5 +1,85 @@
 # Spoke benchmark results
 
+## Shed tool library · recorded session replay · 29 turns
+
+`npm run benchmark -- shed --live` replays the 29 final phrases from the manual test recording `Spoke-test-2026-12-19T20-36-45-064Z`, verbatim from the speech recognizer, including its mishearings ("rest" for "trust", "return that" for "return, then"). The 13 checks target what went wrong on the board in that session. All rows below are rescored with the final checks. The turn-16 check was loosened after run 5 so that an open question about deposits also counts as not approved. Model: `deepseek-v4p1-flash-1214-ultrafast`.
+
+| Run | Checks | Misses | Median | p95 |
+|---|---:|---|---:|---:|
+| Recorded session (before fixes) | — | invented 6-node flow, photo check as a side note, rule unlinked, handoff written onto the board, grouping did nothing | — | — |
+| [01](shed-nexus-01.json) | 11/13 | recall rewrote decisions; flow steps pulled into the trust group | 1,562 ms | 2,224 ms |
+| [02](shed-nexus-02.json) | 11/13 | turn 12 dropped "Return"; recall had no reason for the rejection | 1,552 ms | 1,843 ms |
+| [03](shed-nexus-03.json) | 12/13 | turn 12 dropped "Return" | 1,496 ms | 1,841 ms |
+| [04](shed-nexus-04.json) | 11/13 | turn 12 dropped "Return"; conditional approval added a second deposit node | 1,546 ms | 1,796 ms |
+| [05](shed-nexus-05.json) | 12/13 | conditional approval added a second deposit node | 1,340 ms | 2,032 ms |
+| [06](shed-nexus-06.json) | 13/13 | — | 1,526 ms | 1,908 ms |
+
+Fixes between runs: ordinary capture drops new nodes whose words the speaker didn't say (words already on the board count half); heading-only phrases add at most a heading; "put X between A and B" re-links the chain; rules link with "applies to" only to flow steps; send/hand-off commands never become nodes; topic groups get a spoken name and exclude flow steps; recall questions may start with filler; rejections are remembered with the sentence that rejected them; and a conditional approval edits the idea in place.
+
+Known variance: turn 12 ("then return that both people rate each other") dropped the Return step in 3 of 6 runs. The next turn restored it each time. The stress suite after the final prompt: [07](stress-nexus-07.jsonl) 34/34. Earlier intermediate runs [05](stress-nexus-05.jsonl) got 32/34 (over-applied rule links, since fixed) and [06](stress-nexus-06.jsonl) got 33/34 (a "reason" link in wardrobe).
+
+Board placement, screen field layout, the terminal style, rule tinting and caption flags run in the client. The live benchmark doesn't measure them; `shedSession.test.ts` and `workflow.spec.ts` cover them.
+
+## Museum kiosk · 50 turns
+
+The first live Nexus Auto run passed 16/22 checks. Three answers contained the expected fact but changed decision strings. One anecdote also changed decisions. One recall question had no answer and the final one repeated the previous timeout answer. After protecting recall and recognizing more personal observations, six targeted live requests passed against saved context. A second complete run passed 22/22. Both runs used deepseek-v4p1-flash-1214-ultrafast.
+
+| Trace | Checks | Median completion | p95 completion |
+|---|---:|---:|---:|
+| [First live run](gallery-nexus-01.json) | 16/22 | 1374 ms | 2236 ms |
+| [Second live run](gallery-nexus-02.json) | 22/22 | 1389.5 ms | 1944 ms |
+| [Local before](gallery-local.json) | 8/22 | — | — |
+| [Local after](gallery-local-after.json) | 11/22 | — | — |
+
+Manual review found an unsupported claim at turn 48 in the second run. JSON was current, but CSV had previously been chosen. After tightening the instructions, [five fresh recall responses](gallery-recall-final.json) passed when substituted into the second trace. The new answer limited its claim to the current board. A separate regression test detects the observed historical overclaim. One answer still inferred why gloves make touch input impractical. Exact factual grounding remains an open issue.
+
+The 22 checks stayed fixed. Only the first run was unseen. The final prompt was tested on the five recall turns only. Total live Studio requests were 111 including the [six-turn recheck](gallery-recheck.json). Upstream retries and cost were not measured. Timing excludes speech recognition and rendering. No handoff was sent.
+
+## Conversation stress (live Nexus Auto)
+
+Four complete runs used `deepseek-v4p1-flash-1214-ultrafast` via the local Studio endpoint. The same 24 synthetic turns and 34 checks were used in every run, with changes to Spoke between runs. All 96 Studio requests completed. The upper bound is 192 upstream requests including format retries; the reports do not count retries or measure cost. No recordings, private boards or handoff deliveries were involved.
+
+| Saved run | Kiln | Wardrobe | Birdsong | Total | Median result | p95 result |
+|---|---:|---:|---:|---:|---:|---:|
+| [01](stress-nexus-01.jsonl) | 10/11 | 12/15 | 5/8 | 27/34 | 1,661.5 ms | 2,838 ms |
+| [02](stress-nexus-02.jsonl) | 8/11 | 15/15 | 6/8 | 29/34 | 1,628 ms | 2,607 ms |
+| [03](stress-nexus-03.jsonl) | 11/11 | 14/15 | 8/8 | 33/34 | 1,690.5 ms | 2,595 ms |
+| [04](stress-nexus-04.jsonl) | 11/11 | 15/15 | 8/8 | 34/34 | 1,633.5 ms | 2,772 ms |
+
+- Run 01 kept a discarded tangent, changed a proposal to an open question (not a requirement, but included in handoff), and expanded a specified path with two extra nodes and three extra edges. Studio now strips same-turn retractions before prompting, protects explicitly undecided proposals and constrains simple architecture chains.
+- Run 02 promoted a tentative photo during a later anecdote. Spoke now leaves filler out of recent reasoning context and prevents a time-bound personal observation from editing the board. Approval of an existing drawing no longer needs a duplicate decision node.
+- Run 03 preserved the three handoffs but added a "could include" link to a tentative suggestion. Ordinary tentative capture now needs a stated relationship to create a link.
+- Run 04 passed all checks. Of 24 turns, 19 produced changed streamed previews (median 1,372 ms, p95 2,444 ms). The slowest completed result took 2,916 ms. Times exclude speech recognition and rendering.
+
+In a separate offline replay of run 04, Adaptive, Outline and Diagram preserved 333 scoped whole-board and single-item Markdown comparisons, with zero overlapping visible item rectangles across 72 turn/style combinations. All nine final style/project exports reimported without board changes. Editable Adaptive snapshots: [kiln](kiln-04.spoke.json), [wardrobe](wardrobe-04.spoke.json), [birdsong](birdsong-04.spoke.json).
+
+The final score is one pass on development scenarios, not an estimate of accuracy on unseen speech. The checks inspect the local handoff and the input to the cloud brief, not a generated cloud document. The architecture test checks the explicitly named path and the status of the separate GPS proposal; it does not require the named components themselves to remain proposals until the approval turn.
+
+## Conversation stress (local fallback)
+
+`npm run -s benchmark -- stress --local` completed 24 synthetic turns and passed **31 of 34** checks. The command exited 1 for three unmet expectations. No new Nexus requests were made.
+
+| Conversation | Checks passed | Remaining failure |
+|---|---:|---|
+| Pottery studio | 10/11 | The story stayed out of requirements, but the fallback did not save it in insight considerations. |
+| Theater wardrobe | 14/15 | The fallback recorded the recall question as open instead of answering it from the first turn. |
+| Birdsong archive | 7/8 | The drawing survived rejection of GPS, but the fallback did not approve a diagram by component count. Its proposed components stayed out of the handoff. |
+
+The loan duration changed from 48 to 24 to 12 hours on one item. An ambiguous response did not approve either suggestion. A later explicit choice approved barcode scanning, not voice memos. See [suite instructions](../EVALUATION.md#conversation-stress-suite) to reproduce either path.
+
+## Rail concepts (live Nexus Auto)
+
+One [six-turn synthetic run](rail-concepts-19368d1.json) at `19368d1` completed all six Studio requests with `deepseek-v4p1-flash-1214-ultrafast`. The recorded score was **7/8**. The old scorer searched an unscoped review document, where the ticket fare appeared under "Excluded suggestions (not requirements)". Spoke's local handoff uses the scoped board. Rescoring the same responses against the scoped Markdown and cloud brief input passed **8/8**. No cloud brief was generated or sent to an agent.
+
+The goal and one trip overview were accepted, with zero links. The same overview ID kept destination and platform and switched from departure to arrival. Fare stayed proposed through hesitation; the missed connection stayed in considerations. Neither entered the handoff. A separate offline replay in Adaptive, Outline and Diagram found no intersecting item rectangles and preserved the scoped brief after project export and import.
+
+| Studio measurement | Samples | Median | Nearest-rank p95 |
+|---|---:|---:|---:|
+| Request to result | 6 | 1,388.5 ms | 1,490 ms |
+| Request to first changed preview | 4 | 1,128.5 ms | 1,405 ms |
+
+The hesitation and anecdote produced no changed previews. Times exclude speech recognition and rendering. At these sample sizes p95 is the maximum. The live prompt contained examples closely matching the test fields, correction and anecdote. Those examples were subsequently replaced with an unrelated domain; the revised prompt has not yet been evaluated live. This is a regression fixture, not independent evidence of generalization.
+
 ## Concept capture (offline reconstruction)
 
 The saved Vault responses contain board snapshots, not the original model patches. For this check, changes between the 22 successive raw boards were converted into additions, edits and links using the original final phrases, with references remapped after compression. This is an approximation of the old response stream through the current guards, **not** a fresh model evaluation. No audio was used. It exercises the fallback for repeated feature labels, not live adherence to the new `fields` or `evidence` operations.

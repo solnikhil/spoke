@@ -77,6 +77,7 @@ const INTENTS: VisualIntent[] = [
       "One node per component, arranged in layers from left to right: users and clients first (`person` or `screen`), services, APIs and workers in the middle (`terminal`), and data stores on the right (`database`, with `lines` naming the main tables, topics or data each holds). External systems are `person` or `card` nodes.",
       '`connect` edges follow the direction of the call or data flow (caller to callee, writer to store) and carry a short label naming the action or payload, such as "REST", "reads", "writes" or "publishes events".',
       "Components in the same layer share one `x` column; keep the main request path on a single row so it reads without crossing edges.",
+      "For a path written with -> use only the exact component names and directed edges supplied. Do not expand it with extra actors, stores or branches.",
       "Name only components the user stated or the board already contains. Any component, queue or store you infer is proposed and listed in insight.considerations. Never add a named vendor, framework or product the user did not mention.",
     ],
     match: (clause) => {

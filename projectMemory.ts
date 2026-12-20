@@ -1,6 +1,7 @@
+import { captureText } from './capture.ts';
 import type { Board, Edge, Item } from './model.ts';
 
-export type MemoryLink = { itemId: string; label: string; entryId: string };
+export type MemoryLink = { itemId: string; label: string; entryId: string; retired?: boolean };
 type Entry = { id: string; text: string; pending?: boolean; changed: boolean };
 type Project<T extends Entry = Entry> = { board: Board; transcript: T[]; memory?: MemoryLink[] };
 const reason = /\b(because|so that|since|due to|in order to|to avoid|to prevent|reason is|rationale)\b/i;
@@ -71,7 +72,8 @@ function refinement(prior: string, next: string): boolean {
 export function readMemory(raw: unknown): MemoryLink[] {
   if (!Array.isArray(raw)) return [];
   return raw.slice(-64).filter(link => link && typeof link.itemId === 'string' &&
-    typeof link.label === 'string' && typeof link.entryId === 'string');
+    typeof link.label === 'string' && typeof link.entryId === 'string')
+    .map(({ itemId, label, entryId, retired }) => ({ itemId, label, entryId, ...(retired === true && { retired }) }));
 }
 
 export function linkDecision(doc: Project, next: Board, entry: Entry): MemoryLink[] {
@@ -85,6 +87,12 @@ export function linkDecision(doc: Project, next: Board, entry: Entry): MemoryLin
   });
   for (const item of next.items) {
     const prior = before.get(item.id);
+    const dropped = (item.status === 'rejected' || item.status === 'superseded') && !!prior &&
+      prior.status !== 'rejected' && prior.status !== 'superseded';
+    if (dropped && item.text && !kept.some(link => link.itemId === item.id && link.entryId === entry.id)) {
+      kept.push({ itemId: item.id, label: item.text, entryId: entry.id, retired: true });
+      continue;
+    }
     if (!item.text || item.status !== 'accepted' || (prior?.text === item.text && prior.status === item.status)) continue;
     if (!reason.test(entry.text) && !['constraint', 'goal', 'decision'].includes(item.kind)) continue;
     if (kept.some(link => link.itemId === item.id && link.entryId === entry.id)) continue;
@@ -96,13 +104,15 @@ export function linkDecision(doc: Project, next: Board, entry: Entry): MemoryLin
 export function decisionSources<T extends Entry>(doc: Project<T>) {
   const sources = new Map<string, T>();
   if (!doc.memory?.length) return sources;
-  const live = new Map(doc.board.items.filter(item => item.status === 'accepted').map(item => [item.id, item]));
+  const live = new Map(doc.board.items.filter(item => item.status === 'accepted' || item.status === 'rejected' || item.status === 'superseded')
+    .map(item => [item.id, item]));
   const entries = new Map<string, T>();
   for (const entry of doc.transcript) if (entry.changed && !entry.pending) entries.set(entry.id, entry);
   for (const link of doc.memory) {
     const entry = entries.get(link.entryId);
     const item = live.get(link.itemId);
-    if (entry && item && (item.text === link.label || refinement(link.label, item.text))) sources.set(link.itemId, entry);
+    if (!entry || !item || (item.status === 'accepted') === (link.retired === true)) continue;
+    if (item.text === link.label || refinement(link.label, item.text)) sources.set(link.itemId, entry);
   }
   return sources;
 }
@@ -171,7 +181,9 @@ export function recallContext(doc: Project, text: string, selected: string[], re
 }
 
 export function appendTurn(recent: string[], text: string, summary: string): string[] {
-  const lines = [...recent, `User: ${text}`];
+  const input = captureText(text);
+  if (!input) return recent;
+  const lines = [...recent, `User: ${input}`];
   if (summary.trim()) lines.push(`Spoke: ${summary.trim().slice(0, 280)}`);
   return lines.slice(-6);
 }
